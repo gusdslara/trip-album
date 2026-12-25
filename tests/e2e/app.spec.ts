@@ -1,0 +1,190 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const FIXTURES = 'tests/fixtures';
+const errors = new WeakMap<Page, string[]>();
+
+test.beforeEach(async ({ page, context }) => {
+  const list: string[] = [];
+  errors.set(page, list);
+  page.on('pageerror', (error) => list.push(String(error)));
+  page.on('console', (message) => message.type() === 'error' && list.push(message.text()));
+  // Nenhum teste chama serviço externo.
+  await context.route('https://nominatim.openstreetmap.org/**', (route) => {
+    const search = new URL(route.request().url()).pathname.endsWith('/search');
+    const place = { lat: '-22.9068', lon: '-43.1729', name: 'Rio', display_name: 'Rio', address: { city: 'Rio de Janeiro', country: 'Brasil' } };
+    return route.fulfill({ json: search ? [place] : place });
+  });
+});
+test.afterEach(({ page }) => expect(errors.get(page)).toEqual([]));
+
+async function open(page: Page) {
+  await page.goto('./');
+  await expect(page.getByTestId('globe')).toHaveAttribute('data-status', 'ready');
+}
+async function addTrip(page: Page, ...files: string[]) {
+  await page.getByRole('button', { name: /^Adicionar/ }).first().click();
+  await page.getByLabel('Usar a localização das fotos').setInputFiles(files.map((file) => `${FIXTURES}/${file}`));
+}
+async function openBackup(page: Page) {
+  await page.getByRole('button', { name: 'Fechar' }).first().click();
+  await page.getByRole('button', { name: /backup/i }).first().click();
+}
+
+test('usa o renderizador esperado', async ({ page }, info) => {
+  await open(page);
+  await expect(page.getByTestId('globe')).toHaveAttribute('data-backend', info.project.name.includes('webgpu') ? 'WebGPU' : 'WebGL 2');
+});
+
+test('se a GPU cair, o globo volta sozinho', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!('GPUAdapter' in window)) return;
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (descriptor) {
+      const device = await request.call(this, descriptor);
+      ((window as any).devices ??= []).push(device);
+      return device;
+    };
+  });
+  await open(page);
+  test.skip(test.info().project.name !== 'desktop-webgpu', 'simula a queda pelo dispositivo WebGPU');
+  await page.evaluate(() => (window as any).devices[0].destroy());
+  await expect.poll(() => page.evaluate(() => (window as any).devices.length)).toBe(2);
+  await expect(page.getByTestId('globe')).toHaveAttribute('data-status', 'ready');
+});
+
+test('GPS e data da foto criam a viagem, e tudo sobrevive ao recarregar', async ({ page }) => {
+  await open(page);
+  await addTrip(page, 'gps.jpg');
+  await expect(page.getByLabel('Lugar')).toHaveValue('Rio de Janeiro, Brasil');
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+  await expect(page.getByLabel('Mês')).toHaveValue('03');
+  await expect(page.getByLabel('Ano', { exact: true })).toHaveValue('2024');
+  await page.getByLabel('Lugar').fill('Carnaval no Rio');
+  await page.getByLabel('Anotações').fill('Bloco às 8h');
+  await expect(page.getByText('Salvo neste aparelho')).toBeAttached();
+  await page.reload();
+  await page.getByRole('button', { name: 'Viagens' }).click();
+  await page.getByRole('button', { name: /Carnaval no Rio/ }).last().click();
+  await expect(page.getByLabel('Anotações')).toHaveValue('Bloco às 8h');
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+});
+
+test('digitar enquanto fotos processam não perde nada', async ({ page }) => {
+  await open(page);
+  await addTrip(page, 'gps.jpg', 'plain.jpg', 'gps.jpg', 'plain.jpg');
+  await page.getByLabel('Anotações').pressSequentially('escrevendo durante a importação', { delay: 15 });
+  await expect(page.getByRole('button', { name: 'Abrir foto 4' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Viagens' }).click();
+  await page.getByRole('button', { name: /Rio de Janeiro.*4 foto/ }).click();
+  await expect(page.getByLabel('Anotações')).toHaveValue('escrevendo durante a importação');
+  await expect(page.getByRole('button', { name: 'Abrir foto 4' })).toBeVisible();
+});
+
+test('HEIC do iPhone abre por WebAssembly', async ({ page }) => {
+  await open(page);
+  await addTrip(page, 'gps.jpg', 'iphone.heic');
+  await page.getByRole('button', { name: 'Abrir foto 2' }).click();
+  const image = page.getByRole('dialog').getByRole('img').last();
+  await expect.poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
+});
+
+test('foto sem GPS: toque no globo posiciona', async ({ page }) => {
+  await open(page);
+  await addTrip(page, 'plain.jpg');
+  await expect(page.getByText('Toque no globo para posicionar 1 foto')).toBeVisible();
+  const box = (await page.getByTestId('globe').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+});
+
+test('arquivo exportado abre em outro aparelho', async ({ page, browser }) => {
+  await open(page);
+  await addTrip(page, 'gps.jpg');
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+  await openBackup(page);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar arquivo' }).click();
+  const file = await (await download).path();
+
+  const other = await browser.newContext({ locale: 'en-US', baseURL: test.info().project.use.baseURL });
+  const second = await other.newPage();
+  await second.goto('./');
+  await second.getByRole('button', { name: /^Back/ }).first().click();
+  await second.getByLabel('Open backup file').setInputFiles({ name: 'photo-earth.zip', mimeType: 'application/zip', buffer: await import('node:fs').then((fs) => fs.readFileSync(file)) });
+  await expect(second.getByText('Backup opened: 1 trip and 1 photo.')).toBeVisible();
+  await second.getByRole('button', { name: 'Close' }).first().click();
+  await second.getByRole('button', { name: 'Trips' }).click();
+  await expect(second.getByRole('button', { name: /Rio de Janeiro.*1 photo/ })).toBeVisible();
+  await other.close();
+});
+
+test('Fazer backup no Drive abre o menu de compartilhar com o ZIP', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(navigator, {
+      canShare: () => true,
+      share: async (data: ShareData) => void ((window as any).shared = { name: data.files![0]!.name, size: data.files![0]!.size }),
+    });
+  });
+  await open(page);
+  await addTrip(page, 'gps.jpg');
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+  await openBackup(page);
+  await page.getByRole('button', { name: 'Fazer backup no Drive' }).click();
+  await expect(page.getByText('Backup enviado ao app escolhido.')).toBeVisible();
+  const shared = await page.evaluate(() => (window as any).shared);
+  expect(shared.name).toMatch(/^photo-earth-.*\.zip$/);
+  expect(shared.size).toBeGreaterThan(1000);
+});
+
+test('sem menu de compartilhar, baixa o arquivo e aponta para o Drive', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(navigator, { canShare: () => false }));
+  await open(page);
+  await addTrip(page, 'gps.jpg');
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+  await openBackup(page);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Fazer backup no Drive' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^photo-earth-.*\.zip$/);
+  await expect(page.getByRole('link', { name: 'Abrir o Google Drive' })).toHaveAttribute('href', /drive\.google\.com/);
+});
+
+test('abre e funciona sem internet', async ({ page, context }) => {
+  await open(page);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('globe')).toHaveAttribute('data-status', 'ready');
+  await addTrip(page, 'gps.jpg');
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
+  errors.set(page, errors.get(page)!.filter((text) => !text.includes('ERR_INTERNET_DISCONNECTED')));
+});
+
+test('zoom troca para a textura 8K comprimida, na posição certa', async ({ page }) => {
+  test.skip(test.info().project.name.includes('mobile'), 'roda do mouse só no desktop');
+  // Saara: areia no norte. Com a textura invertida, o mesmo ponto cai no Atlântico Sul.
+  await page.route('**/search?**', (route) => route.fulfill({ json: [{ lat: '23', lon: '8', display_name: 'Saara' }] }));
+  await open(page);
+  await page.getByRole('button', { name: 'Adicionar viagem' }).click();
+  await page.getByRole('searchbox').fill('Saara');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Saara' }).click();
+  await page.getByRole('button', { name: 'Fechar' }).first().click();
+  await page.mouse.move(720, 450);
+  await expect(async () => {
+    await page.mouse.wheel(0, -240);
+    await expect(page.getByTestId('globe')).toHaveAttribute('data-texture', '8k', { timeout: 1500 });
+  }).toPass({ timeout: 90_000 });
+  await expect(async () => {
+    const png = (await page.screenshot({ clip: { x: 600, y: 330, width: 40, height: 40 } })).toString('base64');
+    const [red, , blue] = await page.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+      context.drawImage(bitmap, 0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }, png);
+    expect(red!).toBeGreaterThan(blue! + 20);
+  }).toPass({ timeout: 30_000 });
+});

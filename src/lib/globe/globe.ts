@@ -1,0 +1,423 @@
+import {
+  AmbientLight, BackSide, CanvasTexture, CircleGeometry, Color, DirectionalLight, DoubleSide, Group, InstancedMesh, Matrix4, Mesh,
+  MeshBasicMaterial, MeshBasicNodeMaterial, MeshStandardMaterial, NoColorSpace, AdditiveBlending, PerspectiveCamera, PlaneGeometry, Quaternion,
+  Raycaster, SRGBColorSpace, Scene, Sphere, SphereGeometry, TextureLoader, Vector2, Vector3, WebGPURenderer, type Texture,
+} from 'three/webgpu';
+import { cameraPosition, color, cross, positionWorld } from 'three/tsl';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+export interface GlobeTrip {
+  id: string;
+  lat: number;
+  lon: number;
+  /** Até três fotos, da frente para trás. */
+  photoIds: string[];
+}
+export interface GlobeOptions {
+  forceWebGL?: boolean;
+  loadThumb(photoId: string): Promise<Blob | undefined>;
+  onTap(target: { tripId: string } | { lat: number; lon: number } | null): void;
+  onAdd(lat: number, lon: number): void;
+  onLost(): void;
+}
+
+const CARD = 0.24;
+const CARD_RADIUS = 1.045;
+const MIN_DISTANCE = 1.22;
+const HIGH_RES_DISTANCE = 2.2;
+const FOV = 40;
+const RAD = Math.PI / 180;
+const UP = new Vector3(0, 1, 0);
+
+/** Mesma convenção do mapeamento UV da SphereGeometry: longitude 0 em +X, leste em -Z. */
+export function toVector(lat: number, lon: number, radius = 1) {
+  const cos = Math.cos(lat * RAD);
+  return new Vector3(cos * Math.cos(lon * RAD), Math.sin(lat * RAD), -cos * Math.sin(lon * RAD)).multiplyScalar(radius);
+}
+export function toLatLon(point: Vector3) {
+  const { x, y, z } = point.clone().normalize();
+  return { lat: Math.asin(y) / RAD, lon: Math.atan2(-z, x) / RAD };
+}
+
+interface Marker {
+  key: string;
+  group: Group;
+  cards: Mesh[];
+  position: Vector3;
+}
+
+export class Globe {
+  readonly backend: 'WebGPU' | 'WebGL 2';
+  #scene = new Scene();
+  #camera = new PerspectiveCamera(FOV, 1, 0.01, 100);
+  #controls: OrbitControls;
+  #earth: Mesh<SphereGeometry, MeshStandardMaterial>;
+  #dot = new CircleGeometry(0.011, 24);
+  #dotMaterial = new MeshBasicMaterial({ color: '#ffd23f', side: DoubleSide });
+  #markers = new Map<string, Marker>();
+  #labels = new Map<string, HTMLElement>();
+  #selected: string | null = null;
+  #hovered: string | null = null;
+  #frame = 0;
+  #flight: { from: Vector3; to: Vector3; start: number; fromDistance: number; toDistance: number } | null = null;
+  #inset = { x: 0, y: 0, targetX: 0, targetY: 0 };
+  #highRes: 'idle' | 'loading' | 'done' = 'idle';
+  #size = { width: 1, height: 1 };
+  #disposed = false;
+  #abort = new AbortController();
+  #resize: ResizeObserver;
+  #calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+  static async create(container: HTMLElement, options: GlobeOptions): Promise<Globe> {
+    const renderer = new WebGPURenderer({ antialias: true, alpha: true, forceWebGL: options.forceWebGL });
+    // Sem adaptador WebGPU, o próprio three troca para WebGL 2 aqui; sem nenhum dos dois, lança erro.
+    await renderer.init();
+    const loader = new TextureLoader();
+    const [map, surface] = await Promise.all([loader.loadAsync('./earth/color-4k.webp'), loader.loadAsync('./earth/surface-4k.webp')]);
+    return new Globe(container, options, renderer, map, surface);
+  }
+
+  private constructor(private container: HTMLElement, private options: GlobeOptions, private renderer: WebGPURenderer, map: Texture, surface: Texture) {
+    this.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    let lost = false;
+    const onLost = () => {
+      if (lost || this.#disposed) return;
+      lost = true;
+      options.onLost();
+    };
+    renderer.onDeviceLost = onLost;
+    // Se o processo de GPU cai, o Chrome informa "destroyed" e o three ignora: a tela ficaria preta.
+    void (renderer.backend as { device?: GPUDevice }).device?.lost.then(onLost);
+    const canvas = renderer.domElement;
+    canvas.setAttribute('aria-hidden', 'true');
+    container.prepend(canvas);
+
+    map.colorSpace = SRGBColorSpace;
+    surface.colorSpace = NoColorSpace;
+    map.anisotropy = surface.anisotropy = 8;
+    this.#earth = new Mesh(
+      new SphereGeometry(1, 128, 64),
+      new MeshStandardMaterial({ map, bumpMap: surface, bumpScale: 6, roughnessMap: surface, roughness: 1.45, metalness: 0 }),
+    );
+    // A luz acompanha a câmera: o lado que a pessoa olha está sempre claro.
+    const sun = new DirectionalLight('#fff6e6', 2.8);
+    sun.position.set(-1.6, 1.8, 2);
+    this.#camera.add(sun, sun.target);
+    this.#scene.add(this.#earth, this.#camera, new AmbientLight('#b9cdf0', 0.9), atmosphere(), stars());
+
+    this.#controls = new OrbitControls(this.#camera, canvas);
+    this.#controls.enablePan = false;
+    this.#controls.enableDamping = true;
+    this.#controls.dampingFactor = 0.08;
+    this.#controls.minDistance = MIN_DISTANCE;
+    this.#controls.zoomSpeed = 0.7;
+    this.#controls.addEventListener('change', this.invalidate);
+    this.#controls.addEventListener('start', () => (this.#flight = null));
+
+    this.#camera.position.copy(toVector(8, -30, 4));
+    this.#resize = new ResizeObserver(() => this.#onResize());
+    this.#resize.observe(container);
+    this.#onResize();
+    this.#camera.position.setLength(this.#restDistance());
+    this.#listen(canvas);
+    this.#controls.update();
+    this.invalidate();
+  }
+
+  /** Desenha só quando algo muda: parado, o globo não gasta bateria. */
+  invalidate = () => {
+    if (!this.#frame && !this.#disposed) this.#frame = requestAnimationFrame(this.#render);
+  };
+
+  setTrips(trips: GlobeTrip[]) {
+    const alive = new Set(trips.map((trip) => trip.id));
+    for (const [id, marker] of this.#markers) if (!alive.has(id)) this.#removeMarker(id, marker);
+    for (const trip of trips) {
+      const key = [trip.lat, trip.lon, ...trip.photoIds].join();
+      const current = this.#markers.get(trip.id);
+      if (current?.key === key) continue;
+      if (current) this.#removeMarker(trip.id, current);
+      this.#addMarker(trip, key);
+    }
+    this.invalidate();
+  }
+
+  registerLabel(id: string, element: HTMLElement) {
+    this.#labels.set(id, element);
+    this.invalidate();
+    return () => void this.#labels.delete(id);
+  }
+
+  select(id: string | null) {
+    this.#selected = id;
+    this.invalidate();
+  }
+
+  flyTo(lat: number, lon: number) {
+    const fromDistance = this.#camera.position.length();
+    this.#flight = {
+      from: this.#camera.position.clone().normalize(),
+      to: toVector(Math.max(-80, Math.min(80, lat)), lon),
+      start: this.#calm.matches ? -Infinity : performance.now(),
+      fromDistance,
+      toDistance: Math.min(fromDistance, this.#restDistance() * 0.72),
+    };
+    this.invalidate();
+  }
+
+  /** Desloca o centro do globo para a área que os painéis deixam livre (px). */
+  setInset(right: number, bottom: number) {
+    this.#inset.targetX = right / 2;
+    this.#inset.targetY = bottom / 2;
+    if (this.#calm.matches) Object.assign(this.#inset, { x: right / 2, y: bottom / 2 });
+    this.invalidate();
+  }
+
+  dispose() {
+    this.#disposed = true;
+    cancelAnimationFrame(this.#frame);
+    this.#abort.abort();
+    this.#resize.disconnect();
+    this.#controls.dispose();
+    for (const [id, marker] of this.#markers) this.#removeMarker(id, marker);
+    this.#earth.material.map?.dispose();
+    this.#earth.material.bumpMap?.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  #restDistance() {
+    const half = Math.atan(Math.tan((FOV / 2) * RAD) * Math.min(1, this.#camera.aspect));
+    return 1.22 / Math.sin(half);
+  }
+
+  #onResize() {
+    const { clientWidth: width, clientHeight: height } = this.container;
+    if (!width || !height) return;
+    this.#size = { width, height };
+    this.#camera.aspect = width / height;
+    this.#controls.maxDistance = this.#restDistance() * 1.5;
+    this.renderer.setSize(width, height);
+    this.#applyInset();
+    this.invalidate();
+  }
+
+  #applyInset() {
+    const { width, height } = this.#size;
+    this.#camera.setViewOffset(width, height, this.#inset.x, this.#inset.y, width, height);
+  }
+
+  #render = (now: number) => {
+    this.#frame = 0;
+    if (this.#flight) {
+      const flight = this.#flight;
+      const t = Math.min(1, (now - flight.start) / 900);
+      const eased = 1 - (1 - t) ** 3;
+      const turn = new Quaternion().slerp(new Quaternion().setFromUnitVectors(flight.from, flight.to), eased);
+      const distance = flight.fromDistance + (flight.toDistance - flight.fromDistance) * eased;
+      this.#camera.position.copy(flight.from).applyQuaternion(turn).setLength(distance);
+      if (t === 1) this.#flight = null;
+      this.invalidate();
+    }
+    const inset = this.#inset;
+    if (inset.x !== inset.targetX || inset.y !== inset.targetY) {
+      const step = (from: number, to: number) => (Math.abs(to - from) < 0.5 ? to : from + (to - from) * 0.16);
+      inset.x = step(inset.x, inset.targetX);
+      inset.y = step(inset.y, inset.targetY);
+      this.#applyInset();
+      this.invalidate();
+    }
+    const distance = this.#camera.position.length();
+    // Perto do chão, o mesmo gesto deve girar menos.
+    this.#controls.rotateSpeed = Math.max(0.08, Math.min(0.75, (distance - 1) * 0.38));
+    this.#controls.update();
+    this.#updateMarkers(distance);
+    this.renderer.render(this.#scene, this.#camera);
+    if (distance < HIGH_RES_DISTANCE) void this.#loadHighRes();
+  };
+
+  /** 8K comprimida: o WASM do Basis converte para o formato nativo da GPU (BC, ASTC ou ETC). */
+  async #loadHighRes() {
+    const connection = (navigator as { connection?: { saveData?: boolean } }).connection;
+    if (this.#highRes !== 'idle' || connection?.saveData) return;
+    this.#highRes = 'loading';
+    try {
+      const { KTX2Loader } = await import('three/addons/loaders/KTX2Loader.js');
+      const loader = new KTX2Loader().setWorkerLimit(1).detectSupport(this.renderer);
+      const texture = await loader.loadAsync('./earth/color-8k.ktx2').finally(() => loader.dispose());
+      if (this.#disposed) return texture.dispose();
+      texture.colorSpace = SRGBColorSpace;
+      texture.anisotropy = 8;
+      const previous = this.#earth.material.map;
+      this.#earth.material.map = texture;
+      this.#earth.material.needsUpdate = true;
+      previous?.dispose();
+      this.#highRes = 'done';
+      this.container.dataset.texture = '8k';
+      this.invalidate();
+    } catch (error) {
+      // A base 4K continua no lugar.
+      console.warn('Textura 8K indisponível', error);
+    }
+  }
+
+  #addMarker(trip: GlobeTrip, key: string) {
+    const group = new Group();
+    const position = toVector(trip.lat, trip.lon);
+    group.position.copy(position).multiplyScalar(1.003);
+    group.up.copy(UP);
+    group.lookAt(position.clone().multiplyScalar(2));
+    const dot = new Mesh(this.#dot, this.#dotMaterial);
+    group.add(dot);
+    const marker: Marker = { key, group, cards: [], position };
+    this.#markers.set(trip.id, marker);
+    this.#scene.add(group);
+    void this.#loadCards(trip, marker);
+  }
+
+  async #loadCards(trip: GlobeTrip, marker: Marker) {
+    const blobs = await Promise.all(trip.photoIds.map((id) => this.options.loadThumb(id).catch(() => undefined)));
+    for (const [index, blob] of blobs.entries()) {
+      if (!blob) continue;
+      const canvas = await drawCard(blob).catch(() => null);
+      if (!canvas) continue;
+      if (this.#disposed || this.#markers.get(trip.id) !== marker) return;
+      const texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      texture.anisotropy = 4;
+      const scale = CARD / Math.max(canvas.width, canvas.height);
+      const card = new Mesh(new PlaneGeometry(canvas.width * scale, canvas.height * scale), new MeshBasicMaterial({ map: texture }));
+      card.position.set(index * 0.014, 0.03 + index * 0.012, CARD_RADIUS - 1 + (blobs.length - index) * 0.006);
+      card.rotation.z = [0, -0.09, 0.08][index] ?? 0;
+      card.userData.tripId = trip.id;
+      marker.cards.push(card);
+      marker.group.add(card);
+      this.invalidate();
+    }
+  }
+
+  #removeMarker(id: string, marker: Marker) {
+    this.#markers.delete(id);
+    this.#scene.remove(marker.group);
+    for (const card of marker.cards) {
+      const material = card.material as MeshBasicMaterial;
+      material.map?.dispose();
+      material.dispose();
+      card.geometry.dispose();
+    }
+  }
+
+  #updateMarkers(distance: number) {
+    const direction = this.#camera.position.clone().normalize();
+    const base = Math.min(1.25, Math.max(0.16, (distance - 1) * 0.62));
+    this.#camera.updateMatrixWorld();
+    const ranked = [...this.#markers].map(([id, marker]) => ({ id, marker, facing: marker.position.dot(direction) }));
+    ranked.sort((a, b) => Number(b.id === this.#selected) - Number(a.id === this.#selected) || b.facing - a.facing);
+    const taken: { x: number; y: number; w: number }[] = [];
+    for (const { id, marker, facing } of ranked) {
+      const visible = facing > 1 / distance + 0.03;
+      marker.group.visible = visible;
+      const scale = base * (id === this.#hovered || id === this.#selected ? 1.18 : 1);
+      marker.group.scale.set(scale, scale, 1);
+      const label = this.#labels.get(id);
+      if (!label) continue;
+      // Ancora na borda inferior da foto da frente, já com a inclinação dela.
+      marker.group.updateMatrixWorld();
+      const card = marker.cards[0];
+      const drop = card ? (card.geometry as PlaneGeometry).parameters.height / 2 - card.position.y : 0;
+      const anchor = marker.group.localToWorld(new Vector3(0, -drop, card?.position.z ?? 0)).project(this.#camera);
+      const x = (anchor.x * 0.5 + 0.5) * this.#size.width;
+      const y = (-anchor.y * 0.5 + 0.5) * this.#size.height + 8;
+      const w = (label.textContent?.length ?? 0) * 7.5 + 28;
+      const free = !taken.some((other) => Math.abs(other.x - x) < (other.w + w) / 2 && Math.abs(other.y - y) < 34);
+      const show = visible && free;
+      if (show) taken.push({ x, y, w });
+      label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;
+      label.dataset.visible = String(show);
+    }
+  }
+
+  #pick(event: PointerEvent | MouseEvent) {
+    const bounds = this.renderer.domElement.getBoundingClientRect();
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, 1 - ((event.clientY - bounds.top) / bounds.height) * 2), this.#camera);
+    const cards = [...this.#markers.values()].filter((marker) => marker.group.visible).flatMap((marker) => marker.cards);
+    const tripId = ray.intersectObjects(cards, false)[0]?.object.userData.tripId as string | undefined;
+    const ground = ray.ray.intersectSphere(new Sphere(new Vector3(), 1), new Vector3());
+    return { tripId, ground: ground && toLatLon(ground) };
+  }
+
+  #listen(canvas: HTMLCanvasElement) {
+    const { signal } = this.#abort;
+    let down: { x: number; y: number; time: number } | null = null;
+    canvas.addEventListener('pointerdown', (event) => {
+      down = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
+    }, { signal });
+    canvas.addEventListener('pointerup', (event) => {
+      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 8 || event.timeStamp - down.time > 500) return;
+      const { tripId, ground } = this.#pick(event);
+      this.options.onTap(tripId ? { tripId } : ground);
+    }, { signal });
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse' || event.buttons) return;
+      const id = this.#pick(event).tripId ?? null;
+      if (id === this.#hovered) return;
+      this.#hovered = id;
+      canvas.style.cursor = id ? 'pointer' : '';
+      this.invalidate();
+    }, { signal });
+    canvas.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      down = null;
+      const { ground } = this.#pick(event);
+      if (ground) this.options.onAdd(ground.lat, ground.lon);
+    }, { signal });
+  }
+}
+
+/** Foto impressa: borda branca e proporção da imagem. */
+async function drawCard(blob: Blob) {
+  const bitmap = await createImageBitmap(blob);
+  const ratio = Math.max(0.72, Math.min(1.4, bitmap.width / bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = ratio >= 1 ? 320 : Math.round(320 * ratio);
+  canvas.height = ratio >= 1 ? Math.round(320 / ratio) : 320;
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#fbfaf6';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const border = 12;
+  const w = canvas.width - border * 2;
+  const h = canvas.height - border * 2;
+  const cover = Math.max(w / bitmap.width, h / bitmap.height);
+  const sw = w / cover;
+  const sh = h / cover;
+  context.drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, border, border, w, h);
+  bitmap.close();
+  return canvas;
+}
+
+/** Brilho pela distância do raio de visão à superfície, igual nos dois backends. */
+function atmosphere() {
+  const outer = 1.16;
+  const material = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false, blending: AdditiveBlending });
+  const closest = cross(cameraPosition, positionWorld.sub(cameraPosition).normalize()).length();
+  material.colorNode = color('#6fb4ff');
+  material.opacityNode = closest.oneMinus().add(outer - 1).div(outer - 1).saturate().pow(3).mul(0.7);
+  return new Mesh(new SphereGeometry(outer, 64, 48), material);
+}
+
+function stars(count = 1400) {
+  const mesh = new InstancedMesh(new CircleGeometry(1, 5), new MeshBasicMaterial({ side: DoubleSide }), count);
+  const matrix = new Matrix4();
+  const position = new Vector3();
+  const tint = new Color();
+  for (let index = 0; index < count; index++) {
+    position.randomDirection().multiplyScalar(50);
+    matrix.lookAt(position, new Vector3(), UP).setPosition(position).scale(new Vector3().setScalar(0.02 + Math.random() ** 4 * 0.06));
+    mesh.setMatrixAt(index, matrix);
+    mesh.setColorAt(index, tint.setHSL(Math.random() < 0.5 ? 0.1 : 0.6, 0.35, 0.35 + Math.random() * 0.55));
+  }
+  mesh.frustumCulled = false;
+  return mesh;
+}

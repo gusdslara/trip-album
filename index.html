@@ -1,45 +1,18 @@
-<!DOCTYPE html>
-<html>
-
-<head lang="en">
-  <meta charset="utf-8">
-  <link rel="stylesheet" href="./main.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
-  <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
-  <script type="importmap">
-      {
-        "imports": {
-          "three": "https://unpkg.com/three@latest/build/three.module.js",
-          "three/addons/": "https://unpkg.com/three@latest/examples/jsm/"
-        }
-      }
-    </script>
-</head>
-
-<body>
-  <div id="render-target"></div>
-  <script type="module">
-    import * as earth from './main.js';
-
-    // Load the photo metadata
-    fetch("./images/photos/locations.json")
-      .then(response => {
-        return response.json();
-      })
-      .then(photos => {
-        earth.loadPhotos(photos);
-      });
-
-    addEventListener('wheel', (event) => earth.zoom(event.deltaY));
-    addEventListener('mousedown', (event) => earth.onMouseDown(event))
-    addEventListener('mouseup', (event) => earth.onMouseUp());
-    addEventListener('mousemove', (event) => {
-      if (event.buttons !== 1) return;
-      earth.rotateDelta(event.movementX, event.movementY);
-    })
-  </script>
-</body>
-
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b11" />
+    <meta name="description" content="Suas viagens e fotos em um globo 3D. Funciona offline." />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <title>Photo Earth</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

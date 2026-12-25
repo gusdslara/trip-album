@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>i18n Language Detection Test</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+        h1 {
+            margin-top: 0;
+            font-size: 2.5em;
+        }
+        .info-box {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+        }
+        .success {
+            background: rgba(34, 197, 94, 0.3);
+            border-left: 4px solid #22c55e;
+        }
+        .info {
+            background: rgba(59, 130, 246, 0.3);
+            border-left: 4px solid #3b82f6;
+        }
+        code {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+        }
+        .label {
+            font-weight: bold;
+            display: inline-block;
+            width: 200px;
+        }
+        button {
+            background: white;
+            color: #667eea;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin: 5px;
+            transition: transform 0.2s;
+        }
+        button:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🌍 i18n Language Detection Test</h1>
+        
+        <div class="info-box success">
+            <h2>✅ Detected Settings</h2>
+            <p><span class="label">Browser Language:</span> <code id="browser-lang">-</code></p>
+            <p><span class="label">Detected App Language:</span> <code id="detected-lang">-</code></p>
+            <p><span class="label">Current Language:</span> <code id="current-lang">-</code></p>
+            <p><span class="label">Saved Preference:</span> <code id="saved-lang">-</code></p>
+        </div>
+
+        <div class="info-box info">
+            <h2>📝 Detection Logic</h2>
+            <ol>
+                <li><strong>Check localStorage</strong> - If user previously selected a language</li>
+                <li><strong>Exact Match</strong> - Try to match browser language exactly (e.g., <code>pt-BR</code>)</li>
+                <li><strong>Language Family</strong> - Match language code (e.g., <code>pt</code> → <code>pt-BR</code>)</li>
+                <li><strong>Fallback</strong> - Default to <code>en-US</code></li>
+            </ol>
+        </div>
+
+        <div class="info-box">
+            <h2>🧪 Test Different Languages</h2>
+            <p>Simulate different browser languages:</p>
+            <button onclick="testLanguage('en-US')">🇺🇸 en-US</button>
+            <button onclick="testLanguage('en')">🇬🇧 en</button>
+            <button onclick="testLanguage('pt-BR')">🇧🇷 pt-BR</button>
+            <button onclick="testLanguage('pt')">🇵🇹 pt</button>
+            <button onclick="testLanguage('pt-PT')">🇵🇹 pt-PT</button>
+            <button onclick="testLanguage('es-ES')">🇪🇸 es-ES</button>
+            <button onclick="testLanguage('es')">🇪🇸 es</button>
+            <button onclick="testLanguage('es-MX')">🇲🇽 es-MX</button>
+            <button onclick="testLanguage('fr-FR')">🇫🇷 fr-FR</button>
+            <button onclick="testLanguage('de-DE')">🇩🇪 de-DE</button>
+            <button onclick="testLanguage('ja-JP')">🇯🇵 ja-JP</button>
+            <br><br>
+            <button onclick="clearPreference()" style="background: #ef4444; color: white;">🗑️ Clear Saved Preference</button>
+        </div>
+
+        <div class="info-box info">
+            <h2>ℹ️ How It Works</h2>
+            <p>The actual browser language is: <code id="real-browser-lang">-</code></p>
+            <p>When you click a test button above, we simulate what the app would detect for that browser language.</p>
+        </div>
+    </div>
+
+    <script type="module">
+        import { detectSystemLanguage, getCurrentLanguage } from './i18n.js';
+
+        function updateDisplay() {
+            const browserLang = navigator.language || navigator.userLanguage;
+            const detectedLang = detectSystemLanguage();
+            const currentLang = getCurrentLanguage();
+            const savedLang = localStorage.getItem('language');
+
+            document.getElementById('browser-lang').textContent = browserLang;
+            document.getElementById('detected-lang').textContent = detectedLang;
+            document.getElementById('current-lang').textContent = currentLang;
+            document.getElementById('saved-lang').textContent = savedLang || 'None';
+            document.getElementById('real-browser-lang').textContent = browserLang;
+        }
+
+        // Simulate detection for different languages
+        window.testLanguage = function(lang) {
+            // Available languages in the app
+            const translations = {
+                'en-US': true,
+                'pt-BR': true,
+                'es-ES': true
+            };
+
+            let result;
+
+            // Check exact match
+            if (translations[lang]) {
+                result = lang;
+            } else {
+                // Check language family match
+                const langCode = lang.split('-')[0].toLowerCase();
+                const availableLanguages = Object.keys(translations);
+                
+                let found = false;
+                for (const availLang of availableLanguages) {
+                    if (availLang.toLowerCase().startsWith(langCode)) {
+                        result = availLang;
+                        found = true;
+                        break;
+                    }
+                }
+                
+                if (!found) {
+                    result = 'en-US'; // fallback
+                }
+            }
+
+            alert(`Browser Language: ${lang}\n↓\nDetected App Language: ${result}\n\nExplanation:\n${
+                translations[lang] ? '✓ Exact match found!' :
+                result !== 'en-US' ? '✓ Language family match (e.g., "' + lang.split('-')[0] + '" → "' + result + '")' :
+                '✗ No match found, using fallback (en-US)'
+            }`);
+        };
+
+        window.clearPreference = function() {
+            localStorage.removeItem('language');
+            alert('✓ Saved language preference cleared!\n\nReload the page to see automatic detection in action.');
+            updateDisplay();
+        };
+
+        // Initial display
+        updateDisplay();
+
+        // Update display when language changes
+        window.addEventListener('languageChanged', updateDisplay);
+    </script>
+</body>
+</html>
