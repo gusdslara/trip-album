@@ -1,7 +1,7 @@
 {
   "type": "static",
-  "name": "photo-earth",
-  "domain": "photoearth.gustavolara.pro",
+  "name": "trip-album",
+  "domain": "albumtrips.gustavolara.pro",
   "build": "bun run build",
   "dir": "dist",
   "spa": true

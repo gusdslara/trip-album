@@ -6,7 +6,8 @@ const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-const FOLDER = 'Photo Earth';
+// Os backups antigos (pasta "Photo Earth") continuam na lista: a busca é por appProperties, não pela pasta.
+const FOLDER = 'Trip Album';
 
 interface TokenResponse {
   access_token?: string;

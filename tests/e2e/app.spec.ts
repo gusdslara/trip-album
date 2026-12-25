@@ -133,7 +133,7 @@ test('Fazer backup no Drive abre o menu de compartilhar com o ZIP', async ({ pag
   await page.getByRole('button', { name: 'Fazer backup no Drive' }).click();
   await expect(page.getByText('Backup enviado ao app escolhido.')).toBeVisible();
   const shared = await page.evaluate(() => (window as any).shared);
-  expect(shared.name).toMatch(/^photo-earth-.*\.zip$/);
+  expect(shared.name).toMatch(/^trip-album-.*\.zip$/);
   expect(shared.size).toBeGreaterThan(1000);
 });
 
@@ -145,7 +145,7 @@ test('sem menu de compartilhar, baixa o arquivo e aponta para o Drive', async ({
   await openBackup(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Fazer backup no Drive' }).click();
-  expect((await download).suggestedFilename()).toMatch(/^photo-earth-.*\.zip$/);
+  expect((await download).suggestedFilename()).toMatch(/^trip-album-.*\.zip$/);
   await expect(page.getByRole('link', { name: 'Abrir o Google Drive' })).toHaveAttribute('href', /drive\.google\.com/);
 });
 

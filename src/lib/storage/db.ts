@@ -9,6 +9,7 @@ interface Schema extends DBSchema {
 let connection: Promise<IDBPDatabase<Schema>> | undefined;
 
 function db() {
+  // Nome antigo do app, mantido de propósito: trocar esconderia os álbuns já salvos.
   connection ??= openDB<Schema>('photo-earth', 1, {
     // Para mudar o esquema: aumentar a versão e acrescentar um passo, sem editar os anteriores.
     upgrade(database, oldVersion) {

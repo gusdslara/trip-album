@@ -8,6 +8,7 @@ import { isValidDate, type Photo, type Trip } from '../domain/album';
  *   fotos/        imagens separadas por viagem
  *   miniaturas/   prévias
  */
+// Nome antigo do app, mantido de propósito: é o que faz os backups já baixados continuarem abrindo.
 export const FORMAT = 'photo-earth';
 export const VERSION = 1;
 
@@ -43,14 +44,14 @@ function viewerHtml(trips: ManifestTrip[]) {
   const sections = trips.map((trip) => `<section><h2>${escapeHtml(trip.name || '–')}</h2><p>${escapeHtml(trip.date)}</p>${trip.notes ? `<p class="n">${escapeHtml(trip.notes)}</p>` : ''}<div>${trip.photos
     .map((photo) => `<a href="${encodeURI(photo.image)}"><img loading="lazy" src="${encodeURI(photo.thumb)}" alt="${escapeHtml(photo.name)}"></a>`)
     .join('')}</div></section>`);
-  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photo Earth</title>
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Trip Album</title>
 <style>body{margin:0 auto;max-width:1100px;padding:24px;background:#070b11;color:#eef1f5;font:16px/1.5 system-ui}h2{margin:40px 0 0}p{margin:0 0 12px;color:#a9b3c0}.n{white-space:pre-wrap;color:inherit}div{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}img{width:100%;aspect-ratio:1;object-fit:cover;display:block}</style>
-<h1>Photo Earth</h1>${sections.join('')}</html>`;
+<h1>Trip Album</h1>${sections.join('')}</html>`;
 }
 
 export function archiveName(now = new Date()) {
   const pad = (value: number) => String(value).padStart(2, '0');
-  return `photo-earth-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.zip`;
+  return `trip-album-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.zip`;
 }
 
 export async function createArchive(

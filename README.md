@@ -1,6 +1,8 @@
-# Photo Earth
+# Trip Album
 
-**App:** https://photoearth.gustavolara.pro
+**App:** https://albumtrips.gustavolara.pro (também em https://albumtrips.unrender.pro)
+
+Antes se chamava Photo Earth. O endereço antigo, https://photoearth.gustavolara.pro, continua no ar porque cada álbum fica salvo no navegador, por endereço. Para mudar de endereço: exporte o backup no antigo e abra no novo.
 
 Álbum de viagens em um globo 3D. Roda inteiro no navegador, sem servidor, funciona offline e pode ser instalado como aplicativo (PWA).
 
@@ -45,7 +47,7 @@ O backup é um ZIP comum: `fotos/` por viagem, `index.html` para ver em qualquer
 "Fazer backup no Drive" funciona de duas formas:
 
 1. **Sem configurar nada:** abre o menu de compartilhar do aparelho para escolher o Google Drive. Onde o navegador não compartilha ZIP, baixa o arquivo e mostra o atalho do Drive.
-2. **Com um Client ID do Google:** envia direto para a pasta "Photo Earth" e permite restaurar pela própria tela.
+2. **Com um Client ID do Google:** envia direto para a pasta "Trip Album" e permite restaurar pela própria tela.
 
 ### Conectar ao Google Drive
 

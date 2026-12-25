@@ -15,8 +15,8 @@ export default defineConfig({
       injectRegister: false,
       manifest: {
         id: './',
-        name: 'Photo Earth',
-        short_name: 'Photo Earth',
+        name: 'Trip Album',
+        short_name: 'Trip Album',
         description: 'Suas viagens e fotos em um globo 3D. Funciona offline.',
         lang: 'pt-BR',
         start_url: './',
