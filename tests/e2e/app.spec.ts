@@ -188,3 +188,41 @@ test('zoom troca para a textura 8K comprimida, na posição certa', async ({ pag
     expect(red!).toBeGreaterThan(blue! + 20);
   }).toPass({ timeout: 30_000 });
 });
+
+test('alterna presets de mundo e UI, persiste e permite combinar separadamente', async ({ page }) => {
+  await open(page);
+  const globe = page.getByTestId('globe');
+  await expect(globe).toHaveAttribute('data-world-style', 'realistic');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'editorial-dark');
+
+  await page.getByTestId('style-picker-trigger').click();
+  const picker = page.getByTestId('style-picker');
+  await expect(picker).toBeVisible();
+
+  for (const [world, theme] of [
+    ['lowpoly', 'swiss-stone'],
+    ['cartoon', 'ink-zine'],
+    ['atlas', 'parchment-atlas'],
+    ['realistic', 'editorial-dark'],
+  ] as const) {
+    await picker.locator(`[data-preset="${world}"]`).click();
+    await expect(globe).toHaveAttribute('data-world-style', world);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  }
+
+  // Combinação independente: mundo atlas + interface swiss-stone
+  await picker.locator('[data-world-option="atlas"]').click();
+  await picker.locator('[data-ui-option="swiss-stone"]').click();
+  await expect(globe).toHaveAttribute('data-world-style', 'atlas');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'swiss-stone');
+
+  // Escape fecha primeiro o picker
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+
+  // Persiste após recarregar
+  await page.reload();
+  await expect(page.getByTestId('globe')).toHaveAttribute('data-status', 'ready');
+  await expect(page.getByTestId('globe')).toHaveAttribute('data-world-style', 'atlas');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'swiss-stone');
+});

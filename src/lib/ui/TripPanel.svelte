@@ -47,10 +47,14 @@
   {/snippet}
 
   {#if trip.photoIds.length}
-    <ul class="grid grid-cols-3 gap-2">
+    <ul class="grid grid-cols-3 gap-2.5">
       {#each trip.photoIds as id, index (id)}
         <li>
-          <button class="block w-full bg-print p-1 transition-transform duration-200 hover:-translate-y-0.5" onclick={() => onphoto(index)} aria-label={t('photo.open', { n: index + 1 })}>
+          <button
+            class="photo-frame block w-full p-1 transition-transform duration-200 hover:-translate-y-0.5"
+            onclick={() => onphoto(index)}
+            aria-label={t('photo.open', { n: index + 1 })}
+          >
             <PhotoImage {id} alt="" class="aspect-square w-full object-cover" />
           </button>
         </li>
@@ -59,11 +63,11 @@
   {/if}
 
   <label class={['btn mt-4 w-full has-focus-visible:outline-2 has-focus-visible:outline-film', !trip.photoIds.length && 'btn-film']} aria-disabled={!!album.processing}>
-    <ImagePlus size={20} />
+    <ImagePlus size={18} />
     <span aria-live="polite">{working ? t('trip.processing', { done: Math.min(working.done + 1, working.total), total: working.total }) : t('trip.addPhotos')}</span>
     <input class="sr-only" type="file" accept="image/*,.heic,.heif" multiple disabled={!!album.processing} onchange={pick} />
   </label>
-  <p class="mt-2 text-sm text-muted">{t('trip.photosNote')}</p>
+  <p class="mt-2 text-xs leading-relaxed text-muted">{t('trip.photosNote')}</p>
 
   <div class="mt-6 space-y-4">
     <label class="block">

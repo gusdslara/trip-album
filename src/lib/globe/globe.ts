@@ -5,6 +5,11 @@ import {
 } from 'three/webgpu';
 import { cameraPosition, color, cross, positionWorld } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { WorldStyle } from '../state/style.svelte';
+import { WORLD_STYLE_CONFIG } from './palettes';
+import { buildLowPolyWorld, type LowPolyWorld } from './lowpoly';
+import { buildCartoonWorld, type CartoonWorld } from './cartoon';
+import { buildAtlasWorld, type AtlasWorld } from './atlas';
 
 export interface GlobeTrip {
   id: string;
@@ -15,6 +20,7 @@ export interface GlobeTrip {
 }
 export interface GlobeOptions {
   forceWebGL?: boolean;
+  worldStyle?: WorldStyle;
   loadThumb(photoId: string): Promise<Blob | undefined>;
   onTap(target: { tripId: string } | { lat: number; lon: number } | null): void;
   onAdd(lat: number, lon: number): void;
@@ -22,12 +28,12 @@ export interface GlobeOptions {
 }
 
 const CARD = 0.24;
-const CARD_RADIUS = 1.045;
 const MIN_DISTANCE = 1.22;
 const HIGH_RES_DISTANCE = 2.2;
 const FOV = 40;
 const RAD = Math.PI / 180;
 const UP = new Vector3(0, 1, 0);
+const SUN_LOCAL = new Vector3(-1.6, 1.8, 2).normalize();
 
 /** Mesma convenção do mapeamento UV da SphereGeometry: longitude 0 em +X, leste em -Z. */
 export function toVector(lat: number, lon: number, radius = 1) {
@@ -52,8 +58,19 @@ export class Globe {
   #camera = new PerspectiveCamera(FOV, 1, 0.01, 100);
   #controls: OrbitControls;
   #earth: Mesh<SphereGeometry, MeshStandardMaterial>;
+  #atmosphere: Mesh;
+  #stars: InstancedMesh;
+  #realisticAmbient: AmbientLight;
+  #realisticSun: DirectionalLight;
+  #map: Texture;
+  #surface: Texture;
+  #worldStyle: WorldStyle = 'realistic';
+  #lowpoly: LowPolyWorld | null = null;
+  #cartoon: CartoonWorld | null = null;
+  #atlas: AtlasWorld | null = null;
+  #sunWorldDir = new Vector3();
   #dot = new CircleGeometry(0.011, 24);
-  #dotMaterial = new MeshBasicMaterial({ color: '#ffd23f', side: DoubleSide });
+  #dotMaterial = new MeshBasicMaterial({ color: WORLD_STYLE_CONFIG.realistic.markerDotColor, side: DoubleSide });
   #markers = new Map<string, Marker>();
   #labels = new Map<string, HTMLElement>();
   #selected: string | null = null;
@@ -93,6 +110,8 @@ export class Globe {
     canvas.setAttribute('aria-hidden', 'true');
     container.prepend(canvas);
 
+    this.#map = map;
+    this.#surface = surface;
     map.colorSpace = SRGBColorSpace;
     surface.colorSpace = NoColorSpace;
     map.anisotropy = surface.anisotropy = 8;
@@ -101,10 +120,13 @@ export class Globe {
       new MeshStandardMaterial({ map, bumpMap: surface, bumpScale: 6, roughnessMap: surface, roughness: 1.45, metalness: 0 }),
     );
     // A luz acompanha a câmera: o lado que a pessoa olha está sempre claro.
-    const sun = new DirectionalLight('#fff6e6', 2.8);
-    sun.position.set(-1.6, 1.8, 2);
-    this.#camera.add(sun, sun.target);
-    this.#scene.add(this.#earth, this.#camera, new AmbientLight('#b9cdf0', 0.9), atmosphere(), stars());
+    this.#realisticSun = new DirectionalLight('#fff6e6', 2.8);
+    this.#realisticSun.position.set(-1.6, 1.8, 2);
+    this.#realisticAmbient = new AmbientLight('#b9cdf0', 0.9);
+    this.#atmosphere = atmosphere();
+    this.#stars = stars();
+    this.#camera.add(this.#realisticSun, this.#realisticSun.target);
+    this.#scene.add(this.#earth, this.#camera, this.#realisticAmbient, this.#atmosphere, this.#stars);
 
     this.#controls = new OrbitControls(this.#camera, canvas);
     this.#controls.enablePan = false;
@@ -122,6 +144,54 @@ export class Globe {
     this.#camera.position.setLength(this.#restDistance());
     this.#listen(canvas);
     this.#controls.update();
+
+    const initialStyle = options.worldStyle ?? 'realistic';
+    this.#worldStyle = initialStyle;
+    container.dataset.worldStyle = initialStyle;
+    if (initialStyle !== 'realistic') {
+      this.setWorldStyle(initialStyle);
+    }
+    this.invalidate();
+  }
+
+  /** Troca o estilo 3D em tempo real sem recriar o WebGPURenderer nem perder a câmera. */
+  setWorldStyle(style: WorldStyle): void {
+    this.#worldStyle = style;
+    this.container.dataset.worldStyle = style;
+    const config = WORLD_STYLE_CONFIG[style];
+
+    // Criação lazy dos mundos alternativos, mantendo em cache para trocas instantâneas.
+    if (style === 'lowpoly' && !this.#lowpoly) {
+      this.#lowpoly = buildLowPolyWorld(this.#map, this.#surface);
+      this.#scene.add(this.#lowpoly.group);
+    } else if (style === 'cartoon' && !this.#cartoon) {
+      this.#cartoon = buildCartoonWorld(this.#map, this.#surface);
+      this.#scene.add(this.#cartoon.group);
+    } else if (style === 'atlas' && !this.#atlas) {
+      this.#atlas = buildAtlasWorld(this.#map, this.#surface);
+      this.#scene.add(this.#atlas.group);
+    }
+
+    const isRealistic = style === 'realistic';
+    this.#earth.visible = isRealistic;
+    this.#realisticSun.visible = isRealistic;
+    this.#realisticAmbient.visible = isRealistic;
+    this.#atmosphere.visible = config.showAtmosphere;
+    this.#stars.visible = config.showStars;
+
+    if (this.#lowpoly) this.#lowpoly.group.visible = style === 'lowpoly';
+    if (this.#cartoon) this.#cartoon.group.visible = style === 'cartoon';
+    if (this.#atlas) this.#atlas.group.visible = style === 'atlas';
+
+    this.#dotMaterial.color.set(config.markerDotColor);
+    for (const marker of this.#markers.values()) {
+      marker.group.position.copy(marker.position).multiplyScalar(config.markerBaseRadius);
+      const count = marker.cards.length;
+      for (const [index, card] of marker.cards.entries()) {
+        card.position.z = config.markerCardRadius - 1 + (count - index) * 0.006;
+      }
+    }
+
     this.invalidate();
   }
 
@@ -181,8 +251,22 @@ export class Globe {
     this.#resize.disconnect();
     this.#controls.dispose();
     for (const [id, marker] of this.#markers) this.#removeMarker(id, marker);
-    this.#earth.material.map?.dispose();
-    this.#earth.material.bumpMap?.dispose();
+    this.#lowpoly?.dispose();
+    this.#cartoon?.dispose();
+    this.#atlas?.dispose();
+    // Se a textura 8K substituiu a base 4K, libera ambas sem double-dispose.
+    const currentMap = this.#earth.material.map;
+    if (currentMap && currentMap !== this.#map) currentMap.dispose();
+    this.#map.dispose();
+    this.#surface.dispose();
+    this.#earth.geometry.dispose();
+    this.#earth.material.dispose();
+    this.#atmosphere.geometry.dispose();
+    (this.#atmosphere.material as MeshBasicNodeMaterial).dispose();
+    this.#stars.geometry.dispose();
+    (this.#stars.material as MeshBasicMaterial).dispose();
+    this.#dot.dispose();
+    this.#dotMaterial.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -232,9 +316,14 @@ export class Globe {
     // Perto do chão, o mesmo gesto deve girar menos.
     this.#controls.rotateSpeed = Math.max(0.08, Math.min(0.75, (distance - 1) * 0.38));
     this.#controls.update();
+    if (this.#cartoon?.group.visible || this.#atlas?.group.visible) {
+      this.#sunWorldDir.copy(SUN_LOCAL).applyQuaternion(this.#camera.quaternion).normalize();
+      if (this.#cartoon?.group.visible) this.#cartoon.sunDirUniform.value.copy(this.#sunWorldDir);
+      if (this.#atlas?.group.visible) this.#atlas.sunDirUniform.value.copy(this.#sunWorldDir);
+    }
     this.#updateMarkers(distance);
     this.renderer.render(this.#scene, this.#camera);
-    if (distance < HIGH_RES_DISTANCE) void this.#loadHighRes();
+    if (this.#worldStyle === 'realistic' && distance < HIGH_RES_DISTANCE) void this.#loadHighRes();
   };
 
   /** 8K comprimida: o WASM do Basis converte para o formato nativo da GPU (BC, ASTC ou ETC). */
@@ -265,7 +354,8 @@ export class Globe {
   #addMarker(trip: GlobeTrip, key: string) {
     const group = new Group();
     const position = toVector(trip.lat, trip.lon);
-    group.position.copy(position).multiplyScalar(1.003);
+    const config = WORLD_STYLE_CONFIG[this.#worldStyle];
+    group.position.copy(position).multiplyScalar(config.markerBaseRadius);
     group.up.copy(UP);
     group.lookAt(position.clone().multiplyScalar(2));
     const dot = new Mesh(this.#dot, this.#dotMaterial);
@@ -288,7 +378,8 @@ export class Globe {
       texture.anisotropy = 4;
       const scale = CARD / Math.max(canvas.width, canvas.height);
       const card = new Mesh(new PlaneGeometry(canvas.width * scale, canvas.height * scale), new MeshBasicMaterial({ map: texture }));
-      card.position.set(index * 0.014, 0.03 + index * 0.012, CARD_RADIUS - 1 + (blobs.length - index) * 0.006);
+      const cardRadius = WORLD_STYLE_CONFIG[this.#worldStyle].markerCardRadius;
+      card.position.set(index * 0.014, 0.03 + index * 0.012, cardRadius - 1 + (blobs.length - index) * 0.006);
       card.rotation.z = [0, -0.09, 0.08][index] ?? 0;
       card.userData.tripId = trip.id;
       marker.cards.push(card);

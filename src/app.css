@@ -1,26 +1,137 @@
 @import 'tailwindcss';
 
-/* Papel fotográfico sobre o espaço: tinta azul-escura, branco de impressão e amarelo de caixa de filme. */
+/* Tokens semânticos reagindo em runtime ao [data-theme] em <html>. */
 @theme {
-  --color-space: oklch(0.145 0.018 250);
-  --color-panel: oklch(0.2 0.02 250);
-  --color-raised: oklch(0.265 0.022 250);
-  --color-line: oklch(0.36 0.022 250);
-  --color-control: oklch(0.56 0.022 250);
-  --color-muted: oklch(0.76 0.018 250);
-  --color-print: oklch(0.96 0.006 95);
-  --color-film: oklch(0.87 0.17 90);
-  --color-film-deep: oklch(0.8 0.17 84);
-  --color-danger: oklch(0.76 0.14 25);
-  --font-display: 'Bebas Neue', 'Arial Narrow', sans-serif;
+  --color-space: oklch(0.13 0.008 250);
+  --color-panel: oklch(0.175 0.009 250);
+  --color-raised: oklch(0.23 0.011 250);
+  --color-line: oklch(0.29 0.012 250);
+  --color-control: oklch(0.42 0.014 250);
+  --color-muted: oklch(0.73 0.012 250);
+  --color-print: oklch(0.955 0.006 90);
+  --color-film: oklch(0.84 0.14 86);
+  --color-film-deep: oklch(0.77 0.14 82);
+  --color-film-ink: oklch(0.14 0.01 250);
+  --color-danger: oklch(0.72 0.16 24);
+  --color-backdrop: oklch(0.13 0.008 250 / 0.72);
+  --font-display: 'Instrument Sans Variable', system-ui, sans-serif;
   --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
   --radius-control: 0.5rem;
+  --radius-panel: 0.875rem;
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 1. Observatório Darkroom (padrão, pareado ao mundo realistic) */
+:root,
+[data-theme='editorial-dark'] {
+  color-scheme: dark;
+  --color-space: oklch(0.13 0.008 250);
+  --color-panel: oklch(0.175 0.009 250);
+  --color-raised: oklch(0.23 0.011 250);
+  --color-line: oklch(0.29 0.012 250);
+  --color-control: oklch(0.42 0.014 250);
+  --color-muted: oklch(0.73 0.012 250);
+  --color-print: oklch(0.955 0.006 90);
+  --color-film: oklch(0.84 0.14 86);
+  --color-film-deep: oklch(0.77 0.14 82);
+  --color-film-ink: oklch(0.14 0.01 250);
+  --color-danger: oklch(0.72 0.16 24);
+  --color-backdrop: oklch(0.13 0.008 250 / 0.72);
+  --radius-control: 0.5rem;
+  --radius-panel: 0.875rem;
+  --border-width: 1px;
+  --shadow-control: 0 1px 2px oklch(0 0 0 / 0.32);
+  --shadow-panel: 0 18px 42px oklch(0 0 0 / 0.48);
+  --font-display: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --display-weight: 600;
+  --display-tracking: -0.025em;
+  --title-halo: 0 1px 14px oklch(0 0 0 / 0.65);
+}
+
+/* 2. Estúdio Suíço (pareado ao mundo lowpoly) */
+[data-theme='swiss-stone'] {
+  color-scheme: light;
+  --color-space: oklch(0.945 0.006 240);
+  --color-panel: oklch(0.985 0.003 240);
+  --color-raised: oklch(0.925 0.006 240);
+  --color-line: oklch(0.835 0.008 240);
+  --color-control: oklch(0.68 0.01 240);
+  --color-muted: oklch(0.44 0.012 240);
+  --color-print: oklch(0.18 0.01 245);
+  --color-film: oklch(0.53 0.19 28);
+  --color-film-deep: oklch(0.46 0.19 28);
+  --color-film-ink: oklch(0.99 0.002 90);
+  --color-danger: oklch(0.5 0.2 25);
+  --color-backdrop: oklch(0.985 0.003 240 / 0.88);
+  --radius-control: 0.1875rem;
+  --radius-panel: 0.25rem;
+  --border-width: 1px;
+  --shadow-control: none;
+  --shadow-panel: 0 2px 10px oklch(0.18 0.01 245 / 0.08);
+  --font-display: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --display-weight: 600;
+  --display-tracking: -0.03em;
+  --title-halo: 0 1px 10px oklch(0.985 0.003 240 / 0.9);
+}
+
+/* 3. Zine Ilustrado (pareado ao mundo cartoon) */
+[data-theme='ink-zine'] {
+  color-scheme: light;
+  --color-space: oklch(0.925 0.03 240);
+  --color-panel: oklch(0.985 0.012 90);
+  --color-raised: oklch(0.94 0.022 90);
+  --color-line: oklch(0.22 0.025 255);
+  --color-control: oklch(0.22 0.025 255);
+  --color-muted: oklch(0.41 0.025 255);
+  --color-print: oklch(0.17 0.025 255);
+  --color-film: oklch(0.48 0.19 258);
+  --color-film-deep: oklch(0.41 0.19 258);
+  --color-film-ink: oklch(0.99 0.008 90);
+  --color-danger: oklch(0.5 0.21 26);
+  --color-backdrop: oklch(0.985 0.012 90 / 0.92);
+  --radius-control: 0.625rem;
+  --radius-panel: 0.875rem;
+  --border-width: 2px;
+  --shadow-control: 2px 2px 0 oklch(0.22 0.025 255);
+  --shadow-panel: 4px 4px 0 oklch(0.22 0.025 255);
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --display-weight: 700;
+  --display-tracking: -0.02em;
+  --title-halo: 0 1px 0 oklch(0.985 0.012 90 / 0.95);
+}
+
+/* 4. Atlas Editorial (pareado ao mundo atlas) */
+[data-theme='parchment-atlas'] {
+  color-scheme: light;
+  --color-space: oklch(0.945 0.016 82);
+  --color-panel: oklch(0.97 0.012 82);
+  --color-raised: oklch(0.925 0.018 80);
+  --color-line: oklch(0.81 0.022 76);
+  --color-control: oklch(0.66 0.025 74);
+  --color-muted: oklch(0.45 0.024 66);
+  --color-print: oklch(0.23 0.025 58);
+  --color-film: oklch(0.45 0.115 40);
+  --color-film-deep: oklch(0.38 0.115 38);
+  --color-film-ink: oklch(0.975 0.01 82);
+  --color-danger: oklch(0.47 0.16 25);
+  --color-backdrop: oklch(0.97 0.012 82 / 0.88);
+  --radius-control: 0.25rem;
+  --radius-panel: 0.375rem;
+  --border-width: 1px;
+  --shadow-control: 0 1px 2px oklch(0.23 0.025 58 / 0.07);
+  --shadow-panel: 0 14px 36px oklch(0.23 0.025 58 / 0.12);
+  --font-display: 'Fraunces Variable', Georgia, serif;
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --display-weight: 500;
+  --display-tracking: -0.015em;
+  --title-halo: 0 1px 10px oklch(0.97 0.012 82 / 0.9);
 }
 
 @layer base {
   html {
-    color-scheme: dark;
     background: var(--color-space);
     -webkit-tap-highlight-color: transparent;
   }
@@ -28,10 +139,19 @@
     @apply overflow-hidden bg-space font-sans text-base text-print antialiased;
     overscroll-behavior: none;
   }
-  h1, h2 {
-    @apply font-display tracking-wide;
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: var(--display-weight, 600);
+    letter-spacing: var(--display-tracking, -0.02em);
   }
-  button, select, summary {
+  [data-theme='parchment-atlas'] h1,
+  [data-theme='parchment-atlas'] h2 {
+    font-variation-settings: 'opsz' 36;
+  }
+  button,
+  select,
+  summary {
     cursor: pointer;
   }
   :focus-visible {
@@ -39,7 +159,9 @@
     outline-offset: 2px;
   }
   @media (prefers-reduced-motion: reduce) {
-    *, ::before, ::after {
+    *,
+    ::before,
+    ::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
@@ -49,21 +171,66 @@
 
 @layer components {
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-line bg-panel px-4 text-[0.9375rem] font-medium text-print transition-colors duration-150 hover:bg-raised active:bg-line disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-panel px-4 text-[0.9375rem] font-medium text-print transition-[background-color,border-color,color,transform,box-shadow] duration-150 hover:bg-raised active:bg-line disabled:cursor-not-allowed disabled:opacity-55;
+    border: var(--border-width) solid var(--color-line);
+    box-shadow: var(--shadow-control);
   }
   .btn-film {
-    @apply border-film bg-film font-semibold text-space hover:border-film-deep hover:bg-film-deep active:bg-film-deep;
+    border-color: var(--color-film);
+    background-color: var(--color-film);
+    color: var(--color-film-ink);
+    font-weight: 600;
+  }
+  .btn-film:hover:not(:disabled) {
+    border-color: var(--color-film-deep);
+    background-color: var(--color-film-deep);
+  }
+  .btn-film:active:not(:disabled) {
+    border-color: var(--color-film-deep);
+    background-color: var(--color-film-deep);
+  }
+  [data-theme='ink-zine'] .btn-film {
+    border-color: var(--color-line);
+  }
+  [data-theme='ink-zine'] .btn:active:not(:disabled) {
+    transform: translate(1px, 1px);
+    box-shadow: 1px 1px 0 var(--color-line);
   }
   .btn-danger {
-    @apply border-transparent bg-transparent text-danger;
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--color-danger);
+    box-shadow: none;
+  }
+  .btn-danger:hover:not(:disabled) {
+    background-color: var(--color-raised);
   }
   .icon-btn {
     @apply inline-flex size-11 shrink-0 items-center justify-center rounded-control text-print transition-colors duration-150 hover:bg-raised active:bg-line disabled:opacity-35;
   }
   .field {
-    @apply min-h-11 w-full rounded-control border border-control bg-space px-3 text-base text-print placeholder:text-muted;
+    @apply min-h-11 w-full rounded-control bg-space px-3 text-base text-print placeholder:text-muted transition-colors duration-150;
+    border: var(--border-width) solid var(--color-control);
+  }
+  .field:focus {
+    border-color: var(--color-film);
   }
   .field-label {
-    @apply mb-1.5 block text-sm font-medium text-muted;
+    @apply mb-1.5 block text-xs font-semibold tracking-wider text-muted uppercase;
+  }
+  .surface-card {
+    background-color: var(--color-panel);
+    border: var(--border-width) solid var(--color-line);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+  .photo-frame {
+    background-color: oklch(0.98 0.004 90);
+    border: 1px solid oklch(0.2 0.01 250 / 0.14);
+    box-shadow: 0 2px 6px oklch(0 0 0 / 0.14);
+  }
+  [data-theme='ink-zine'] .photo-frame {
+    border: 2px solid var(--color-line);
+    box-shadow: 2px 2px 0 var(--color-line);
   }
 }

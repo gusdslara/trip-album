@@ -3,6 +3,7 @@
   import type { Globe } from '../globe/globe';
   import { t } from '../i18n/index.svelte';
   import { album } from '../state/album.svelte';
+  import { style } from '../state/style.svelte';
 
   interface Props {
     selected: string | null;
@@ -27,6 +28,7 @@
         instance = await Globe.create(container, {
           // ?renderer=webgl força o WebGL 2, para diagnóstico.
           forceWebGL: new URLSearchParams(location.search).get('renderer') === 'webgl' || current > 1,
+          worldStyle: untrack(() => style.world),
           loadThumb: async (id) => (await album.getPhoto(id))?.thumb,
           onTap(target) {
             if (!target) return;
@@ -56,6 +58,7 @@
     globe?.setTrips(album.trips.map(({ id, lat, lon, photoIds }) => ({ id, lat, lon, photoIds: photoIds.slice(0, 3) })));
   });
   $effect(() => globe?.setInset(inset.right, inset.bottom));
+  $effect(() => globe?.setWorldStyle(style.world));
   $effect(() => {
     globe?.select(selected);
     const trip = untrack(() => album.find(selected));
@@ -89,9 +92,15 @@
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--color-print);
-    background: var(--color-space);
-    border-radius: 0.25rem;
-    transition: opacity 160ms;
+    background: var(--color-panel);
+    border: var(--border-width) solid var(--color-line);
+    border-radius: var(--radius-control);
+    box-shadow: var(--shadow-control);
+    transition:
+      opacity 160ms,
+      background-color 150ms,
+      color 150ms,
+      border-color 150ms;
     will-change: transform;
   }
   .label:not([data-visible='true']) {
@@ -100,7 +109,8 @@
   }
   .label:hover,
   .selected {
-    color: var(--color-space);
+    color: var(--color-film-ink);
     background: var(--color-film);
+    border-color: var(--color-film);
   }
 </style>

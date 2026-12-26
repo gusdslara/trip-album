@@ -32,9 +32,9 @@
   }
 </script>
 
-<section class="place fixed z-20 border border-line bg-panel p-4" aria-label={t('nav.add')}>
+<section class="place surface-card fixed z-20 p-4" aria-label={t('nav.add')}>
   <div class="-mt-1 flex items-center gap-2">
-    <p class="flex-1 font-semibold">{pending ? t('place.pending', { n: pending }) : t('place.hint')}</p>
+    <p class="flex-1 text-[0.9375rem] font-semibold">{pending ? t('place.pending', { n: pending }) : t('place.hint')}</p>
     <button class="icon-btn -mr-2" onclick={oncancel} aria-label={t('common.cancel')}><X size={20} /></button>
   </div>
   <form class="mt-2 flex gap-2" onsubmit={search} role="search">
@@ -46,15 +46,15 @@
     {#if places?.length}
       <ul class="mt-2 max-h-48 overflow-y-auto">
         {#each places as place (`${place.lat},${place.lon}`)}
-          <li><button class="min-h-11 w-full rounded-control px-3 text-left hover:bg-raised" onclick={() => onplace(place)}>{place.name}</button></li>
+          <li><button class="min-h-11 w-full rounded-control px-3 text-left text-sm transition-colors hover:bg-raised" onclick={() => onplace(place)}>{place.name}</button></li>
         {/each}
       </ul>
       <p class="mt-1 px-3 text-xs text-muted">© OpenStreetMap contributors</p>
     {/if}
   </div>
   {#if !pending}
-    <label class="btn mt-2 w-full has-focus-visible:outline-2 has-focus-visible:outline-film">
-      <Images size={20} />{t('place.photos')}
+    <label class="btn mt-2.5 w-full has-focus-visible:outline-2 has-focus-visible:outline-film">
+      <Images size={18} />{t('place.photos')}
       <input
         class="sr-only"
         type="file"
@@ -73,7 +73,6 @@
 <style>
   .place {
     inset: auto 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
-    border-radius: 0.75rem;
   }
   @media (min-width: 768px) {
     .place {

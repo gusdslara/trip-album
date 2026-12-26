@@ -38,7 +38,7 @@
   }
 </script>
 
-<dialog {@attach open} {onclose} {onkeydown} aria-label={trip.name || t('trip.untitled')} class="m-0 h-dvh max-h-none w-screen max-w-none bg-space text-print">
+<dialog {@attach open} {onclose} {onkeydown} aria-label={trip.name || t('trip.untitled')} class="lightbox m-0 h-dvh max-h-none w-screen max-w-none">
   <!-- Rolagem com encaixe: deslizar com o dedo é nativo do navegador. -->
   <div
     bind:this={track}
@@ -54,10 +54,38 @@
     {/each}
   </div>
   <div class="absolute inset-x-0 top-0 flex items-center gap-1 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-    <p class="flex-1 px-3 tabular-nums" aria-live="polite">{index + 1} / {trip.photoIds.length}</p>
-    <button class="icon-btn" onclick={remove} aria-label={t('photo.delete')}><Trash2 size={20} /></button>
-    <button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><X size={22} /></button>
+    <p class="flex-1 px-3 text-sm font-medium tabular-nums" aria-live="polite">{index + 1} / {trip.photoIds.length}</p>
+    <button class="lightbox-btn" onclick={remove} aria-label={t('photo.delete')}><Trash2 size={20} /></button>
+    <button class="lightbox-btn" onclick={onclose} aria-label={t('common.close')}><X size={22} /></button>
   </div>
-  <button class="icon-btn absolute top-1/2 left-3 hidden -translate-y-1/2 md:inline-flex" onclick={() => go(-1)} disabled={index === 0} aria-label={t('photo.prev')}><ChevronLeft size={28} /></button>
-  <button class="icon-btn absolute top-1/2 right-3 hidden -translate-y-1/2 md:inline-flex" onclick={() => go(1)} disabled={index >= trip.photoIds.length - 1} aria-label={t('photo.next')}><ChevronRight size={28} /></button>
+  <button class="lightbox-btn absolute top-1/2 left-3 hidden -translate-y-1/2 md:inline-flex" onclick={() => go(-1)} disabled={index === 0} aria-label={t('photo.prev')}><ChevronLeft size={28} /></button>
+  <button class="lightbox-btn absolute top-1/2 right-3 hidden -translate-y-1/2 md:inline-flex" onclick={() => go(1)} disabled={index >= trip.photoIds.length - 1} aria-label={t('photo.next')}><ChevronRight size={28} /></button>
 </dialog>
+
+<style>
+  /* Galeria neutra escura: preserva a fidelidade cromática das fotografias em todos os 4 temas. */
+  .lightbox {
+    background: oklch(0.11 0.005 250);
+    color: oklch(0.96 0.005 90);
+  }
+  .lightbox-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-shrink: 0;
+    border-radius: var(--radius-control);
+    color: oklch(0.96 0.005 90);
+    transition: background-color 150ms;
+  }
+  .lightbox-btn:hover:not(:disabled) {
+    background: oklch(1 0 0 / 0.12);
+  }
+  .lightbox-btn:active:not(:disabled) {
+    background: oklch(1 0 0 / 0.2);
+  }
+  .lightbox-btn:disabled {
+    opacity: 0.35;
+  }
+</style>

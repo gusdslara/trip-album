@@ -13,9 +13,9 @@
 </script>
 
 <aside class="panel" aria-label={title}>
-  <header class="flex items-center gap-1 border-b border-line py-2 pr-2 pl-3">
+  <header class="panel-header flex items-center gap-1 py-2.5 pr-2.5 pl-4">
     {@render lead?.()}
-    <h2 class="min-w-0 flex-1 truncate px-2 pt-1 text-2xl">{title}</h2>
+    <h2 class="min-w-0 flex-1 truncate px-1 text-xl leading-tight">{title}</h2>
     <button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><X size={20} /></button>
   </header>
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">{@render children()}</div>
@@ -30,13 +30,17 @@
     background: var(--color-panel);
     inset: auto 0 0 0;
     height: 62dvh;
-    border-top: 1px solid var(--color-line);
-    border-radius: 1rem 1rem 0 0;
+    border-top: var(--border-width) solid var(--color-line);
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    box-shadow: var(--shadow-panel);
     padding-bottom: env(safe-area-inset-bottom);
-    transition: transform 320ms var(--ease-out-soft);
+    transition: transform 300ms var(--ease-out-soft);
     @starting-style {
       transform: translateY(100%);
     }
+  }
+  .panel-header {
+    border-bottom: var(--border-width) solid var(--color-line);
   }
   @media (min-width: 768px) {
     .panel {
@@ -44,7 +48,7 @@
       width: 400px;
       height: auto;
       border-top: 0;
-      border-left: 1px solid var(--color-line);
+      border-left: var(--border-width) solid var(--color-line);
       border-radius: 0;
       @starting-style {
         transform: translateX(100%);
