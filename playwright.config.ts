@@ -26,6 +26,7 @@ export default defineConfig({
   projects: [
     { name: 'desktop-webgpu', testMatch: 'app.spec.ts', use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 1440, height: 900 }, launchOptions: { args: webgpu } } },
     { name: 'mobile-webgl', testMatch: 'app.spec.ts', use: { ...devices['Pixel 7'], deviceScaleFactor: 1, launchOptions: { args: webgl } } },
+    { name: 'responsive', testMatch: 'responsive.spec.ts', use: { ...devices['Desktop Chrome'], channel: 'chromium', launchOptions: { args: webgl } } },
     { name: 'drive', testMatch: 'drive.spec.ts', use: { ...devices['Pixel 7'], deviceScaleFactor: 1, baseURL: `http://localhost:${DRIVE_PORT}/`, launchOptions: { args: webgl } } },
   ],
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CloudUpload, Download, ExternalLink, FolderOpen, History, LoaderCircle, MonitorDown, Send } from '@lucide/svelte';
+  import { Cloud, CloudUpload, Download, ExternalLink, FolderOpen, History, LoaderCircle, MonitorDown, Send } from '@lucide/svelte';
   import { driveConfigured, preloadGoogle } from '../backup/drive';
   import { sharesArchives } from '../backup/share';
   import { formatBytes, formatDateTime, i18n, languages, t } from '../i18n/index.svelte';
@@ -9,12 +9,14 @@
   import { install } from '../state/install.svelte';
   import { STYLE_PRESETS, UI_THEMES, WORLD_STYLES, style, type UiTheme, type WorldStyle } from '../state/style.svelte';
   import Panel from './Panel.svelte';
+  import Select from './Select.svelte';
 
   interface Props {
     backend: string;
     onclose: () => void;
+    onimport: () => void;
   }
-  let { backend, onclose }: Props = $props();
+  let { backend, onclose, onimport }: Props = $props();
 
   const presetLabel: Record<WorldStyle, MessageKey> = {
     realistic: 'style.preset.realistic',
@@ -34,6 +36,10 @@
     'ink-zine': 'style.ui.ink-zine',
     'parchment-atlas': 'style.ui.parchment-atlas',
   };
+
+  const worldOptions = $derived(WORLD_STYLES.map((w) => ({ value: w, label: t(worldLabel[w]) })));
+  const uiOptions = $derived(UI_THEMES.map((u) => ({ value: u, label: t(uiLabel[u]) })));
+  const languageOptions = $derived(languages.map((l) => ({ value: l.value, label: l.label })));
 
   const hint = driveConfigured ? 'backup.driveHint' : sharesArchives() ? 'backup.shareHint' : 'backup.downloadHint';
   const empty = $derived(album.trips.length === 0);
@@ -95,6 +101,14 @@
   </section>
 
   <section class="mt-7 border-t border-line pt-6">
+    <h3 class="field-label">{t('import.title')}</h3>
+    <button type="button" class="btn mt-2.5 w-full" onclick={onimport}>
+      <Cloud size={18} />{t('nav.import')}
+    </button>
+    <p class="mt-2.5 text-sm leading-relaxed text-muted">{t('import.intro')}</p>
+  </section>
+
+  <section class="mt-7 border-t border-line pt-6">
     <h3 class="field-label">{t('file.section')}</h3>
     <div class="mt-2.5 grid gap-2">
       <button class="btn" onclick={backup.toFile} disabled={busy || empty}><Download size={18} />{t('file.export')}</button>
@@ -121,22 +135,44 @@
       {/each}
     </div>
     <div class="grid grid-cols-2 gap-2.5 pt-1">
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-muted">{t('style.world')}</span>
-        <select class="field text-sm" bind:value={() => style.world, (value) => (style.world = value)}>
-          {#each WORLD_STYLES as w (w)}
-            <option value={w}>{t(worldLabel[w])}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-muted">{t('style.ui')}</span>
-        <select class="field text-sm" bind:value={() => style.ui, (value) => (style.ui = value)}>
-          {#each UI_THEMES as u (u)}
-            <option value={u}>{t(uiLabel[u])}</option>
-          {/each}
-        </select>
-      </label>
+      <Select
+        label={t('style.world')}
+        value={style.world}
+        options={worldOptions}
+        compact
+        testid="select-world"
+        onchange={(value) => (style.world = value as WorldStyle)}
+      />
+      <Select
+        label={t('style.ui')}
+        value={style.ui}
+        options={uiOptions}
+        compact
+        testid="select-ui"
+        onchange={(value) => (style.ui = value as UiTheme)}
+      />
+    </div>
+    <div class="grid gap-1.5 pt-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={style.showCountries}
+        class="btn w-full justify-between px-3 text-sm"
+        onclick={() => (style.showCountries = !style.showCountries)}
+      >
+        <span>{t('countries.show')}</span>
+        <span class={['text-xs font-semibold', style.showCountries ? 'text-film' : 'text-muted']}>{style.showCountries ? 'ON' : 'OFF'}</span>
+      </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={style.countryColors}
+        class="btn w-full justify-between px-3 text-sm"
+        onclick={() => (style.countryColors = !style.countryColors)}
+      >
+        <span>{t('countries.colors')}</span>
+        <span class={['text-xs font-semibold', style.countryColors ? 'text-film' : 'text-muted']}>{style.countryColors ? 'ON' : 'OFF'}</span>
+      </button>
     </div>
   </section>
 
@@ -146,12 +182,13 @@
     {:else if install.ios && !install.standalone}
       <p class="text-sm">{t('install.ios')}</p>
     {/if}
-    <label class="block">
-      <span class="field-label">{t('settings.language')}</span>
-      <select class="field" bind:value={() => i18n.lang, (value) => (i18n.lang = value)}>
-        {#each languages as language (language.value)}<option value={language.value}>{language.label}</option>{/each}
-      </select>
-    </label>
+    <Select
+      label={t('settings.language')}
+      value={i18n.lang}
+      options={languageOptions}
+      testid="select-language"
+      onchange={(value) => (i18n.lang = value as typeof i18n.lang)}
+    />
     <p class="text-xs leading-relaxed text-muted">
       {t('settings.storage', { used: formatBytes(used) })}{#if backend}<br />{t('settings.graphics', { backend })}{/if}
     </p>

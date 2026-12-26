@@ -26,6 +26,8 @@ export const THEME_META: Record<UiTheme, { colorScheme: 'dark' | 'light'; themeC
 
 const WORLD_KEY = 'trip-album:world';
 const UI_KEY = 'trip-album:ui';
+const COUNTRIES_KEY = 'trip-album:countries';
+const COUNTRY_COLORS_KEY = 'trip-album:country-colors';
 
 function readStorage(key: string): string | null {
   try {
@@ -43,6 +45,13 @@ function writeStorage(key: string, value: string): void {
   }
 }
 
+function readBool(key: string, fallback: boolean): boolean {
+  const raw = readStorage(key);
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return fallback;
+}
+
 function isWorldStyle(value: string | null): value is WorldStyle {
   return value !== null && (WORLD_STYLES as readonly string[]).includes(value);
 }
@@ -54,6 +63,8 @@ function isUiTheme(value: string | null): value is UiTheme {
 export class StyleState {
   #world = $state<WorldStyle>(StyleState.initialWorld());
   #ui = $state<UiTheme>(StyleState.initialUi());
+  #showCountries = $state<boolean>(readBool(COUNTRIES_KEY, true));
+  #countryColors = $state<boolean>(readBool(COUNTRY_COLORS_KEY, false));
 
   static initialWorld(): WorldStyle {
     const saved = readStorage(WORLD_KEY);
@@ -83,6 +94,22 @@ export class StyleState {
     writeStorage(UI_KEY, value);
   }
 
+  get showCountries(): boolean {
+    return this.#showCountries;
+  }
+  set showCountries(value: boolean) {
+    this.#showCountries = value;
+    writeStorage(COUNTRIES_KEY, String(value));
+  }
+
+  get countryColors(): boolean {
+    return this.#countryColors;
+  }
+  set countryColors(value: boolean) {
+    this.#countryColors = value;
+    writeStorage(COUNTRY_COLORS_KEY, String(value));
+  }
+
   pairedPreset = $derived.by<WorldStyle | null>(() => {
     const match = STYLE_PRESETS.find((preset) => preset.world === this.#world && preset.ui === this.#ui);
     return match ? match.id : null;
@@ -99,6 +126,8 @@ export class StyleState {
   reload() {
     this.#world = StyleState.initialWorld();
     this.#ui = StyleState.initialUi();
+    this.#showCountries = readBool(COUNTRIES_KEY, true);
+    this.#countryColors = readBool(COUNTRY_COLORS_KEY, false);
   }
 }
 

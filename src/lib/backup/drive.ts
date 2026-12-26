@@ -2,34 +2,15 @@
  * Google Drive direto do navegador, sem servidor. Escopo drive.file: o app só enxerga
  * os arquivos que ele mesmo criou. O token fica apenas em memória.
  */
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
+import { GoogleAuthError, clearGoogleToken, isGoogleConfigured, preloadGoogle, requestGoogleToken } from '../google/auth';
+
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 // Os backups antigos (pasta "Photo Earth") continuam na lista: a busca é por appProperties, não pela pasta.
 const FOLDER = 'Trip Album';
 
-interface TokenResponse {
-  access_token?: string;
-  expires_in?: number | string;
-  error?: string;
-}
-interface TokenClient {
-  requestAccessToken(options?: { prompt?: string }): void;
-}
-interface Gis {
-  accounts: {
-    oauth2: {
-      initTokenClient(config: {
-        client_id: string;
-        scope: string;
-        callback: (response: TokenResponse) => void;
-        error_callback: (error: { type: string }) => void;
-      }): TokenClient;
-      hasGrantedAllScopes(response: TokenResponse, scope: string): boolean;
-    };
-  };
-}
+export { preloadGoogle };
 
 export interface DriveBackup {
   id: string;
@@ -44,52 +25,19 @@ export class DriveError extends Error {
   }
 }
 
-export const driveConfigured = CLIENT_ID !== '';
-
-let script: Promise<Gis> | undefined;
-let token: { value: string; expiresAt: number } | undefined;
-
-/** Carregar antes do clique: o navegador bloqueia a janela de login se ela demorar a abrir. */
-export function preloadGoogle(): Promise<Gis> {
-  script ??= new Promise<Gis>((resolve, reject) => {
-    const tag = document.createElement('script');
-    tag.src = 'https://accounts.google.com/gsi/client';
-    tag.async = true;
-    tag.onload = () => resolve((window as unknown as { google: Gis }).google);
-    tag.onerror = () => {
-      script = undefined;
-      tag.remove();
-      reject(new DriveError('offline'));
-    };
-    document.head.append(tag);
-  });
-  return script;
-}
+export const driveConfigured = isGoogleConfigured();
 
 async function authorize(): Promise<string> {
-  if (token && token.expiresAt > Date.now()) return token.value;
-  const google = await preloadGoogle();
-  return new Promise((resolve, reject) => {
-    google.accounts.oauth2
-      .initTokenClient({
-        client_id: CLIENT_ID,
-        scope: SCOPE,
-        callback(response) {
-          if (!response.access_token || !google.accounts.oauth2.hasGrantedAllScopes(response, SCOPE)) {
-            reject(new DriveError('denied'));
-            return;
-          }
-          token = { value: response.access_token, expiresAt: Date.now() + (Number(response.expires_in) - 60) * 1000 };
-          resolve(token.value);
-        },
-        error_callback: (error) => reject(new DriveError(error.type === 'popup_closed' ? 'cancelled' : 'failed')),
-      })
-      .requestAccessToken({ prompt: '' });
-  });
+  try {
+    return await requestGoogleToken(SCOPE);
+  } catch (error) {
+    if (error instanceof GoogleAuthError) throw new DriveError(error.code);
+    throw new DriveError('failed');
+  }
 }
 
 function errorFor(status: number, body: string) {
-  if (status === 401) token = undefined;
+  if (status === 401) clearGoogleToken(SCOPE);
   if (body.includes('storageQuotaExceeded')) return new DriveError('full');
   return new DriveError(status === 401 || status === 403 ? 'denied' : 'failed');
 }

@@ -167,6 +167,10 @@ test('zoom troca para a textura 8K comprimida, na posição certa', async ({ pag
   // Saara: areia no norte. Com a textura invertida, o mesmo ponto cai no Atlântico Sul.
   await page.route('**/search?**', (route) => route.fulfill({ json: [{ lat: '23', lon: '8', display_name: 'Saara' }] }));
   await open(page);
+  // Desliga rótulos de países para que a amostra de pixel leia a areia da textura 8K, não uma etiqueta.
+  await page.getByTestId('style-picker-trigger').click();
+  await page.getByTestId('toggle-countries').click();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Adicionar viagem' }).click();
   await page.getByRole('searchbox').fill('Saara');
   await page.keyboard.press('Enter');
@@ -225,4 +229,101 @@ test('alterna presets de mundo e UI, persiste e permite combinar separadamente',
   await expect(page.getByTestId('globe')).toHaveAttribute('data-status', 'ready');
   await expect(page.getByTestId('globe')).toHaveAttribute('data-world-style', 'atlas');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'swiss-stone');
+});
+
+test('mostra fronteiras e bandeiras dos países e ativa cores sólidas por país', async ({ page }) => {
+  await open(page);
+  const globe = page.getByTestId('globe');
+  await expect(globe).toHaveAttribute('data-countries', 'true');
+  await expect(globe).toHaveAttribute('data-country-colors', 'false');
+  await expect.poll(() => globe.locator('.country-label[data-visible="true"]').count()).toBeGreaterThan(0);
+
+  await page.getByTestId('style-picker-trigger').click();
+  await page.getByTestId('toggle-country-colors').click();
+  await expect(globe).toHaveAttribute('data-country-colors', 'true');
+
+  // Testa também o modo low-poly com cores sólidas por país
+  await page.getByTestId('style-picker').locator('[data-preset="lowpoly"]').click();
+  await expect(globe).toHaveAttribute('data-world-style', 'lowpoly');
+  await expect(globe).toHaveAttribute('data-country-colors', 'true');
+
+  // Desliga fronteiras e bandeiras
+  await page.getByTestId('toggle-countries').click();
+  await expect(globe).toHaveAttribute('data-countries', 'false');
+  await expect.poll(() => globe.locator('.country-label[data-visible="true"]').count()).toBe(0);
+});
+
+test('importa ZIP do Google Takeout e cria viagens separadas por localização', async ({ page }) => {
+  const fs = await import('node:fs');
+  const { BlobWriter, Uint8ArrayReader, TextReader, ZipWriter } = await import('@zip.js/zip.js');
+  const writer = new ZipWriter(new BlobWriter('application/zip'));
+  const plainBytes = fs.readFileSync(`${FIXTURES}/plain.jpg`);
+  await writer.add('Takeout/Google Photos/paris.jpg', new Uint8ArrayReader(new Uint8Array(plainBytes)));
+  await writer.add(
+    'Takeout/Google Photos/paris.jpg.json',
+    new TextReader(JSON.stringify({ geoData: { latitude: 48.8566, longitude: 2.3522 }, photoTakenTime: { timestamp: '1718452800' } })),
+  );
+  await writer.add('Takeout/Google Photos/tokyo.jpg', new Uint8ArrayReader(new Uint8Array(plainBytes)));
+  await writer.add(
+    'Takeout/Google Photos/tokyo.jpg.supplemental-metadata.json',
+    new TextReader(JSON.stringify({ geoData: { latitude: 35.6895, longitude: 139.6917 }, photoTakenTime: { timestamp: '1700000000' } })),
+  );
+  const zipBuffer = Buffer.from(await (await writer.close()).arrayBuffer());
+
+  await open(page);
+  await page.getByRole('button', { name: 'Google Fotos' }).first().click();
+  await page.getByTestId('takeout-zip-input').setInputFiles({
+    name: 'takeout.zip',
+    mimeType: 'application/zip',
+    buffer: zipBuffer,
+  });
+  await expect(page.getByText(/Importado: 2 fotos em 2 viagens/)).toBeVisible();
+  await page.getByRole('complementary').getByRole('button', { name: 'Fechar' }).click();
+  await page.getByRole('button', { name: 'Viagens' }).click();
+  await expect(page.getByText(/2 países · 2 viagens/)).toBeVisible();
+});
+
+test('conecta Google Photos Picker API simulada e posiciona foto no globo', async ({ page }) => {
+  const fs = await import('node:fs');
+  const plainBytes = fs.readFileSync(`${FIXTURES}/plain.jpg`);
+
+  await page.route('https://accounts.google.com/gsi/client', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:(c)=>({requestAccessToken(){setTimeout(()=>c.callback({access_token:'gphoto-tok',expires_in:3599}))}})}}}`,
+    }),
+  );
+  await page.route('https://photospicker.googleapis.com/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (url.pathname.endsWith('/sessions') && req.method() === 'POST') {
+      return route.fulfill({ headers, json: { id: 'sess-1', pickerUri: 'https://photos.google.com/picker/sess-1', mediaItemsSet: true, pollingConfig: { pollInterval: '1.5s' } } });
+    }
+    if (url.pathname.endsWith('/mediaItems')) {
+      return route.fulfill({
+        headers,
+        json: { mediaItems: [{ id: 'm1', type: 'PHOTO', createTime: '2025-05-10T12:00:00Z', mediaFile: { baseUrl: 'https://lh3.mock.local/p/m1', mimeType: 'image/jpeg', filename: 'picked.jpg' } }] },
+      });
+    }
+    return route.fulfill({ status: 200, headers, body: '{}' });
+  });
+  await page.route('https://lh3.mock.local/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'image/jpeg', body: plainBytes }),
+  );
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+
+  await open(page);
+  await page.getByRole('button', { name: 'Google Fotos' }).first().click();
+  await page.getByTestId('google-client-id-input').fill('teste-fotos.apps.googleusercontent.com');
+  await page.getByTestId('google-client-id-save').click();
+  await page.getByTestId('google-photos-connect').click();
+
+  await expect(page.getByText('Toque no globo para posicionar 1 foto')).toBeVisible();
+  const box = (await page.getByTestId('globe').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
+  await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
 });

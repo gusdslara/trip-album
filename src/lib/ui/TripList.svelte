@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MapPin, Plus } from '@lucide/svelte';
+  import { findCountryAt, type CountryRecord } from '../geo/countries';
   import { formatMonth, t } from '../i18n/index.svelte';
   import { album } from '../state/album.svelte';
   import Panel from './Panel.svelte';
@@ -11,14 +12,34 @@
     onadd: () => void;
   }
   let { onclose, onopen, onadd }: Props = $props();
+
+  const visited = $derived.by(() => {
+    const map = new Map<string, CountryRecord>();
+    for (const trip of album.sorted) {
+      const country = findCountryAt(trip.lat, trip.lon);
+      if (country?.iso2 && !map.has(country.iso2)) map.set(country.iso2, country);
+    }
+    return [...map.values()];
+  });
 </script>
 
 <Panel title={t('nav.trips')} {onclose}>
   {#if album.sorted.length}
+    {#if visited.length}
+      <div class="mb-4 flex min-w-0 flex-wrap items-center gap-1.5 border-b border-line pb-3.5 text-xs text-muted">
+        <span class="mr-1 min-w-0 font-medium text-print">{t('countries.summary', { countries: visited.length, trips: album.sorted.length })}</span>
+        {#each visited.slice(0, 10) as country (country.iso2)}
+          <span class="inline-flex max-w-full shrink-0 items-center gap-1 rounded-control border border-line bg-space px-1.5 py-0.5 text-[0.6875rem] font-semibold text-print" title={country.fallbackName}>
+            {#if country.flag}<span>{country.flag}</span>{/if}
+            <span>{country.iso2}</span>
+          </span>
+        {/each}
+      </div>
+    {/if}
     <ul class="-mx-2 space-y-1.5">
       {#each album.sorted as trip (trip.id)}
-        <li>
-          <button class="flex w-full items-center gap-3.5 rounded-control p-2 text-left transition-colors hover:bg-raised" onclick={() => onopen(trip.id)}>
+        <li class="min-w-0">
+          <button class="flex w-full min-w-0 items-center gap-3.5 overflow-hidden rounded-control p-2 text-left transition-colors hover:bg-raised" onclick={() => onopen(trip.id)}>
             {#if trip.photoIds[0]}
               <span class="photo-frame shrink-0 p-0.5">
                 <PhotoImage id={trip.photoIds[0]} alt="" class="size-14 object-cover" />

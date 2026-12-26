@@ -11,6 +11,11 @@ import {
   type Texture,
 } from 'three/webgpu';
 import {
+  COUNTRY_PALETTES,
+  VISITED_COUNTRY_COLOR,
+  findCountryAt,
+} from '../geo/countries';
+import {
   LAND_THRESHOLD,
   classifyLowPolyBiome,
   latLonToPixel,
@@ -24,6 +29,7 @@ const RAD = Math.PI / 180;
 
 export interface LowPolyWorld {
   group: Group;
+  updateColors(countryColors: boolean, visitedIso2: ReadonlySet<string>): void;
   dispose(): void;
 }
 
@@ -110,6 +116,11 @@ export function buildLowPolyWorld(mapTexture: Texture, surfaceTexture: Texture):
   geometry.computeVertexNormals();
 
   const nonIndexedPos = geometry.getAttribute('position') as BufferAttribute;
+  const triCount = nonIndexedPos.count / 3;
+  const biomeHexes = new Array<string>(triCount);
+  const countryIso2 = new Array<string | null>(triCount);
+  const countryColorIndices = new Array<number>(triCount);
+  const triSeeds = new Float32Array(triCount);
   const colors = new Float32Array(nonIndexedPos.count * 3);
   const vA = new Vector3();
   const vB = new Vector3();
@@ -118,6 +129,7 @@ export function buildLowPolyWorld(mapTexture: Texture, surfaceTexture: Texture):
   const color = new Color();
 
   for (let i = 0; i < nonIndexedPos.count; i += 3) {
+    const tri = i / 3;
     vA.fromBufferAttribute(nonIndexedPos, i);
     vB.fromBufferAttribute(nonIndexedPos, i + 1);
     vC.fromBufferAttribute(nonIndexedPos, i + 2);
@@ -142,20 +154,46 @@ export function buildLowPolyWorld(mapTexture: Texture, surfaceTexture: Texture):
       nearLand,
     });
 
-    const triSeed = i / 3 + centroid.x * 13.7 + centroid.y * 29.3 + centroid.z * 7.1;
-    // color.set() já converte o hex sRGB para linear internamente no Three.js.
-    color.set(shadeVariantHex(biome.hex, triSeed));
-
-    // Mesma cor sólida nos 3 vértices para facetas 100% flat.
-    for (let k = 0; k < 3; k++) {
-      const offset = (i + k) * 3;
-      colors[offset] = color.r;
-      colors[offset + 1] = color.g;
-      colors[offset + 2] = color.b;
-    }
+    const country = isLand ? findCountryAt(lat, lon) : null;
+    biomeHexes[tri] = biome.hex;
+    countryIso2[tri] = country?.iso2 || null;
+    countryColorIndices[tri] = country ? country.colorIndex : -1;
+    triSeeds[tri] = tri + centroid.x * 13.7 + centroid.y * 29.3 + centroid.z * 7.1;
   }
 
-  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  const colorAttr = new BufferAttribute(colors, 3);
+  geometry.setAttribute('color', colorAttr);
+
+  let appliedKey = '';
+  const applyColors = (countryColors: boolean, visitedIso2: ReadonlySet<string>) => {
+    const key = countryColors ? `1|${[...visitedIso2].sort().join(',')}` : '0';
+    if (key === appliedKey) return;
+    appliedKey = key;
+    const palette = COUNTRY_PALETTES.lowpoly;
+    const visitedHex = VISITED_COUNTRY_COLOR.lowpoly;
+
+    for (let tri = 0; tri < triCount; tri++) {
+      let baseHex = biomeHexes[tri]!;
+      const cIdx = countryColorIndices[tri]!;
+      if (countryColors && cIdx >= 0) {
+        const iso2 = countryIso2[tri];
+        baseHex = iso2 && visitedIso2.has(iso2) ? visitedHex : (palette[cIdx % palette.length] ?? baseHex);
+      }
+      // color.set() já converte o hex sRGB para linear internamente no Three.js.
+      color.set(shadeVariantHex(baseHex, triSeeds[tri]!));
+
+      const baseOffset = tri * 9;
+      for (let k = 0; k < 3; k++) {
+        const offset = baseOffset + k * 3;
+        colors[offset] = color.r;
+        colors[offset + 1] = color.g;
+        colors[offset + 2] = color.b;
+      }
+    }
+    colorAttr.needsUpdate = true;
+  };
+
+  applyColors(false, new Set());
 
   const material = new MeshStandardMaterial({
     vertexColors: true,
@@ -179,6 +217,7 @@ export function buildLowPolyWorld(mapTexture: Texture, surfaceTexture: Texture):
 
   return {
     group,
+    updateColors: applyColors,
     dispose() {
       geometry.dispose();
       material.dispose();

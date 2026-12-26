@@ -1,7 +1,10 @@
 import { monthOf, newTrip, sortTrips, type Photo, type Trip } from '../domain/album';
 import { reverseGeocode } from '../geo';
+import { findCountryAt, getCountryName } from '../geo/countries';
 import { i18n, t } from '../i18n/index.svelte';
+import { clusterLocatedItems, haversineKm } from '../photos/cluster';
 import { processPhoto, readMeta } from '../photos/process';
+import type { LocatedPhotoFile } from '../photos/takeout';
 import * as db from '../storage/db';
 import { toasts } from './toasts.svelte';
 
@@ -120,14 +123,20 @@ class Album {
   }
 
   /** Uma foto por vez: pouca memória no celular, e o que já entrou fica salvo se o app fechar. */
-  async addPhotos(tripId: string, files: File[]) {
+  async addPhotos(tripId: string, files: File[], overrides?: (number | null)[]) {
     if (this.processing || !files.length) return;
     const failed: string[] = [];
     this.processing = { tripId, done: 0, total: files.length };
     try {
-      for (const file of files) {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]!;
+        const fallbackTakenAt = overrides?.[i] ?? null;
         try {
-          const photo = await processPhoto(file, tripId);
+          const meta = await readMeta(file);
+          const photo = await processPhoto(file, tripId, {
+            takenAt: meta.takenAt ?? fallbackTakenAt,
+            gps: meta.gps,
+          });
           const include = (trip: Trip) => ({
             photoIds: [...trip.photoIds, photo.id],
             date: trip.date || (photo.takenAt ? monthOf(photo.takenAt) : ''),
@@ -159,6 +168,64 @@ class Album {
       if (gps) return gps;
     }
     return null;
+  }
+
+  /** Lê GPS e data de todas as fotos do lote (para agrupamento automático por localização). */
+  async locateAll(files: File[]): Promise<{ located: LocatedPhotoFile[]; unlocated: File[] }> {
+    const located: LocatedPhotoFile[] = [];
+    const unlocated: File[] = [];
+    for (const file of files) {
+      const meta = await readMeta(file);
+      if (meta.gps) located.push({ file, lat: meta.gps.lat, lon: meta.gps.lon, takenAt: meta.takenAt });
+      else unlocated.push(file);
+    }
+    return { located, unlocated };
+  }
+
+  /** Agrupa fotos com coordenadas em viagens próximas no globo, reaproveitando viagens existentes. */
+  async importLocated(
+    items: readonly LocatedPhotoFile[],
+    onProgress?: (info: { done: number; total: number }) => void,
+  ): Promise<{ tripsCreated: number; photosAdded: number; countries: number; firstTripId?: string }> {
+    if (!items.length) return { tripsCreated: 0, photosAdded: 0, countries: 0 };
+    const clusters = clusterLocatedItems(items, 45);
+    let tripsCreated = 0;
+    let photosAdded = 0;
+    let done = 0;
+    let firstTripId: string | undefined;
+    const countrySet = new Set<string>();
+
+    for (const cluster of clusters) {
+      const clusterMonth = cluster.earliestTakenAt ? monthOf(cluster.earliestTakenAt) : '';
+      const existing = this.trips.find(
+        (trip) =>
+          haversineKm(trip.lat, trip.lon, cluster.lat, cluster.lon) <= 20 &&
+          (!clusterMonth || !trip.date || trip.date === clusterMonth),
+      );
+      const country = findCountryAt(cluster.lat, cluster.lon);
+      if (country?.iso2) countrySet.add(country.iso2);
+
+      let target = existing;
+      if (!target) {
+        const offlineName = country ? getCountryName(country.iso2, country.fallbackName, i18n.lang) : '';
+        target = this.create(cluster.lat, cluster.lon, '');
+        if (offlineName) this.update(target.id, { name: offlineName });
+        if (clusterMonth) this.update(target.id, { date: clusterMonth });
+        tripsCreated++;
+      }
+      firstTripId ??= target.id;
+
+      await this.addPhotos(
+        target.id,
+        cluster.items.map((item) => item.file),
+        cluster.items.map((item) => item.takenAt),
+      );
+      photosAdded += cluster.items.length;
+      done += cluster.items.length;
+      onProgress?.({ done, total: items.length });
+    }
+
+    return { tripsCreated, photosAdded, countries: countrySet.size, firstTripId };
   }
 
   async addSamples() {

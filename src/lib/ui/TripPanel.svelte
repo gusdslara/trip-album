@@ -5,6 +5,7 @@
   import { album } from '../state/album.svelte';
   import Panel from './Panel.svelte';
   import PhotoImage from './PhotoImage.svelte';
+  import Select from './Select.svelte';
 
   interface Props {
     trip: Trip;
@@ -24,6 +25,13 @@
     [year, month] = trip.date.split('-') as [string, string];
   });
   const working = $derived(album.processing?.tripId === trip.id ? album.processing : null);
+  const monthOptions = $derived([
+    { value: '', label: t('trip.noMonth') },
+    ...monthNames().map((name, index) => ({
+      value: String(index + 1).padStart(2, '0'),
+      label: name,
+    })),
+  ]);
 
   function saveDate() {
     if (!month) album.update(trip.id, { date: '' });
@@ -75,15 +83,7 @@
       <input class="field" value={trip.name} placeholder={t('trip.namePlaceholder')} maxlength="120" oninput={(event) => album.update(trip.id, { name: event.currentTarget.value })} />
     </label>
     <div class="grid grid-cols-[1fr_7rem] gap-3">
-      <label class="block">
-        <span class="field-label">{t('trip.month')}</span>
-        <select class="field" bind:value={month} onchange={saveDate}>
-          <option value="">{t('trip.noMonth')}</option>
-          {#each monthNames() as name, index (index)}
-            <option value={String(index + 1).padStart(2, '0')}>{name}</option>
-          {/each}
-        </select>
-      </label>
+      <Select label={t('trip.month')} bind:value={month} options={monthOptions} onchange={saveDate} testid="select-month" />
       <label class="block">
         <span class="field-label">{t('trip.year')}</span>
         <input class="field" inputmode="numeric" maxlength="4" bind:value={year} oninput={saveDate} disabled={!month} />

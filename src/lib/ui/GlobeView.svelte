@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Globe } from '../globe/globe';
-  import { t } from '../i18n/index.svelte';
+  import { i18n, t } from '../i18n/index.svelte';
   import { album } from '../state/album.svelte';
   import { style } from '../state/style.svelte';
 
@@ -29,6 +29,9 @@
           // ?renderer=webgl força o WebGL 2, para diagnóstico.
           forceWebGL: new URLSearchParams(location.search).get('renderer') === 'webgl' || current > 1,
           worldStyle: untrack(() => style.world),
+          showCountries: untrack(() => style.showCountries),
+          countryColors: untrack(() => style.countryColors),
+          lang: untrack(() => i18n.lang),
           loadThumb: async (id) => (await album.getPhoto(id))?.thumb,
           onTap(target) {
             if (!target) return;
@@ -59,6 +62,7 @@
   });
   $effect(() => globe?.setInset(inset.right, inset.bottom));
   $effect(() => globe?.setWorldStyle(style.world));
+  $effect(() => globe?.setCountriesOptions({ showCountries: style.showCountries, countryColors: style.countryColors, lang: i18n.lang }));
   $effect(() => {
     globe?.select(selected);
     const trip = untrack(() => album.find(selected));

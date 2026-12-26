@@ -56,7 +56,7 @@
     </button>
   </header>
 
-  <div class="max-h-[calc(100dvh-9rem)] space-y-5 overflow-y-auto overscroll-contain p-4">
+  <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4">
     <div>
       <p class="field-label">{t('style.presets')}</p>
       <div class="grid grid-cols-2 gap-2.5">
@@ -127,12 +127,43 @@
         </div>
       </div>
     </div>
+
+    <div class="space-y-2 border-t border-line pt-4">
+      <p class="field-label mb-0">{t('countries.section')}</p>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={style.showCountries}
+        data-testid="toggle-countries"
+        class="switch-row"
+        onclick={() => (style.showCountries = !style.showCountries)}
+      >
+        <span class="text-sm font-medium">{t('countries.show')}</span>
+        <span class={['switch-track', style.showCountries && 'on']} aria-hidden="true">
+          <span class="switch-thumb"></span>
+        </span>
+      </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={style.countryColors}
+        data-testid="toggle-country-colors"
+        class="switch-row"
+        onclick={() => (style.countryColors = !style.countryColors)}
+      >
+        <span class="text-sm font-medium">{t('countries.colors')}</span>
+        <span class={['switch-track', style.countryColors && 'on']} aria-hidden="true">
+          <span class="switch-thumb"></span>
+        </span>
+      </button>
+    </div>
   </div>
 </section>
 
 <style>
   .picker {
-    inset: max(4.25rem, calc(env(safe-area-inset-top) + 3.5rem)) 0.75rem auto 0.75rem;
+    inset: max(4.25rem, calc(env(safe-area-inset-top) + 3.5rem)) max(0.75rem, env(safe-area-inset-right)) auto max(0.75rem, env(safe-area-inset-left));
+    max-height: calc(100dvh - 5.5rem);
     transition:
       opacity 180ms var(--ease-out-soft),
       transform 200ms var(--ease-out-soft);
@@ -145,6 +176,15 @@
     .picker {
       inset: 4.5rem 1.5rem auto auto;
       width: 22rem;
+      max-height: calc(100dvh - 5.5rem);
+    }
+  }
+  @media (orientation: landscape) and (max-height: 540px) {
+    .picker {
+      inset: 3.75rem max(0.75rem, env(safe-area-inset-right)) 0.75rem auto;
+      left: auto;
+      width: min(24rem, calc(100vw - 1.5rem));
+      max-height: none;
     }
   }
 
@@ -349,5 +389,53 @@
   }
   .chip-ui-parchment-atlas {
     background: linear-gradient(90deg, #f5efe3 60%, #8d4b2d 60%);
+  }
+
+  .switch-row {
+    display: flex;
+    width: 100%;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0 0.75rem;
+    border: var(--border-width) solid var(--color-line);
+    border-radius: var(--radius-control);
+    background: var(--color-space);
+    color: var(--color-print);
+    transition: background-color 150ms;
+  }
+  .switch-row:hover {
+    background: var(--color-raised);
+  }
+  .switch-track {
+    position: relative;
+    width: 2.35rem;
+    height: 1.35rem;
+    border-radius: 9999px;
+    border: 1px solid var(--color-control);
+    background: var(--color-raised);
+    flex-shrink: 0;
+    transition:
+      background-color 150ms,
+      border-color 150ms;
+  }
+  .switch-track.on {
+    border-color: var(--color-film);
+    background: var(--color-film);
+  }
+  .switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 0.95rem;
+    height: 0.95rem;
+    border-radius: 9999px;
+    background: var(--color-print);
+    transition: transform 150ms var(--ease-out-soft);
+  }
+  .switch-track.on .switch-thumb {
+    background: var(--color-film-ink);
+    transform: translateX(1rem);
   }
 </style>

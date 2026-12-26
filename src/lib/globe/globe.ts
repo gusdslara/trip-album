@@ -10,6 +10,14 @@ import { WORLD_STYLE_CONFIG } from './palettes';
 import { buildLowPolyWorld, type LowPolyWorld } from './lowpoly';
 import { buildCartoonWorld, type CartoonWorld } from './cartoon';
 import { buildAtlasWorld, type AtlasWorld } from './atlas';
+import {
+  buildCountryBorders,
+  buildPoliticalOverlay,
+  supportsFlagEmoji,
+  type CountryBordersLayer,
+  type PoliticalOverlayLayer,
+} from './countries-layer';
+import { COUNTRY_PALETTES, getCountries, getCountryName, getVisitedCountryIso2, type CountryRecord } from '../geo/countries';
 
 export interface GlobeTrip {
   id: string;
@@ -21,11 +29,16 @@ export interface GlobeTrip {
 export interface GlobeOptions {
   forceWebGL?: boolean;
   worldStyle?: WorldStyle;
+  showCountries?: boolean;
+  countryColors?: boolean;
+  lang?: string;
   loadThumb(photoId: string): Promise<Blob | undefined>;
   onTap(target: { tripId: string } | { lat: number; lon: number } | null): void;
   onAdd(lat: number, lon: number): void;
   onLost(): void;
 }
+
+const MAX_COUNTRY_LABELS = 26;
 
 const CARD = 0.24;
 const MIN_DISTANCE = 1.22;
@@ -68,6 +81,16 @@ export class Globe {
   #lowpoly: LowPolyWorld | null = null;
   #cartoon: CartoonWorld | null = null;
   #atlas: AtlasWorld | null = null;
+  #borders: CountryBordersLayer | null = null;
+  #politicalOverlay: PoliticalOverlayLayer | null = null;
+  #showCountries = true;
+  #countryColors = false;
+  #lang = 'pt-BR';
+  #visitedIso2 = new Set<string>();
+  #countryPool: HTMLSpanElement[] = [];
+  #countryNodes: { country: CountryRecord; position: Vector3 }[] = [];
+  #hasFlagEmoji = false;
+  #countryLayerEl: HTMLDivElement;
   #sunWorldDir = new Vector3();
   #dot = new CircleGeometry(0.011, 24);
   #dotMaterial = new MeshBasicMaterial({ color: WORLD_STYLE_CONFIG.realistic.markerDotColor, side: DoubleSide });
@@ -147,11 +170,82 @@ export class Globe {
 
     const initialStyle = options.worldStyle ?? 'realistic';
     this.#worldStyle = initialStyle;
+    this.#showCountries = options.showCountries ?? true;
+    this.#countryColors = options.countryColors ?? false;
+    this.#lang = options.lang ?? 'pt-BR';
+    this.#hasFlagEmoji = supportsFlagEmoji();
     container.dataset.worldStyle = initialStyle;
+    container.dataset.countries = String(this.#showCountries);
+    container.dataset.countryColors = String(this.#countryColors);
+
+    // Pool leve de até 26 <span> para rótulos de países (pointer-events: none).
+    this.#countryLayerEl = document.createElement('div');
+    this.#countryLayerEl.className = 'country-labels-layer';
+    this.#countryLayerEl.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < MAX_COUNTRY_LABELS; i++) {
+      const span = document.createElement('span');
+      span.className = 'country-label';
+      span.dataset.visible = 'false';
+      this.#countryLayerEl.append(span);
+      this.#countryPool.push(span);
+    }
+    container.append(this.#countryLayerEl);
+
+    this.#countryNodes = getCountries()
+      .filter((c) => c.areaWeight > 0)
+      .map((country) => ({ country, position: toVector(country.centroid.lat, country.centroid.lon) }));
+
     if (initialStyle !== 'realistic') {
       this.setWorldStyle(initialStyle);
     }
+    this.#syncCountriesLayers();
     this.invalidate();
+  }
+
+  /** Ativa/desativa fronteiras, bandeiras, cores políticas por país e idioma dos nomes. */
+  setCountriesOptions(opts: { showCountries: boolean; countryColors: boolean; lang: string }): void {
+    const changed =
+      this.#showCountries !== opts.showCountries ||
+      this.#countryColors !== opts.countryColors ||
+      this.#lang !== opts.lang;
+    this.#showCountries = opts.showCountries;
+    this.#countryColors = opts.countryColors;
+    this.#lang = opts.lang;
+    this.container.dataset.countries = String(opts.showCountries);
+    this.container.dataset.countryColors = String(opts.countryColors);
+    if (!changed) return;
+    this.#syncCountriesLayers();
+    this.invalidate();
+  }
+
+  #syncCountriesLayers(): void {
+    const style = this.#worldStyle;
+    if (this.#showCountries) {
+      if (!this.#borders) {
+        this.#borders = buildCountryBorders(style);
+        this.#scene.add(this.#borders.lines);
+      }
+      this.#borders.applyStyle(style);
+      this.#borders.lines.visible = true;
+    } else if (this.#borders) {
+      this.#borders.lines.visible = false;
+    }
+
+    if (this.#countryColors) {
+      if (style === 'lowpoly') {
+        this.#lowpoly?.updateColors(true, this.#visitedIso2);
+        if (this.#politicalOverlay) this.#politicalOverlay.mesh.visible = false;
+      } else {
+        if (!this.#politicalOverlay) {
+          this.#politicalOverlay = buildPoliticalOverlay(style, this.#visitedIso2);
+          this.#scene.add(this.#politicalOverlay.mesh);
+        }
+        this.#politicalOverlay.update(style, this.#visitedIso2);
+      }
+    } else {
+      this.#lowpoly?.updateColors(false, this.#visitedIso2);
+      if (this.#politicalOverlay) this.#politicalOverlay.mesh.visible = false;
+    }
   }
 
   /** Troca o estilo 3D em tempo real sem recriar o WebGPURenderer nem perder a câmera. */
@@ -192,6 +286,7 @@ export class Globe {
       }
     }
 
+    this.#syncCountriesLayers();
     this.invalidate();
   }
 
@@ -201,6 +296,7 @@ export class Globe {
   };
 
   setTrips(trips: GlobeTrip[]) {
+    this.#visitedIso2 = getVisitedCountryIso2(trips);
     const alive = new Set(trips.map((trip) => trip.id));
     for (const [id, marker] of this.#markers) if (!alive.has(id)) this.#removeMarker(id, marker);
     for (const trip of trips) {
@@ -210,6 +306,7 @@ export class Globe {
       if (current) this.#removeMarker(trip.id, current);
       this.#addMarker(trip, key);
     }
+    if (this.#countryColors) this.#syncCountriesLayers();
     this.invalidate();
   }
 
@@ -254,6 +351,9 @@ export class Globe {
     this.#lowpoly?.dispose();
     this.#cartoon?.dispose();
     this.#atlas?.dispose();
+    this.#borders?.dispose();
+    this.#politicalOverlay?.dispose();
+    this.#countryLayerEl.remove();
     // Se a textura 8K substituiu a base 4K, libera ambas sem double-dispose.
     const currentMap = this.#earth.material.map;
     if (currentMap && currentMap !== this.#map) currentMap.dispose();
@@ -405,7 +505,7 @@ export class Globe {
     this.#camera.updateMatrixWorld();
     const ranked = [...this.#markers].map(([id, marker]) => ({ id, marker, facing: marker.position.dot(direction) }));
     ranked.sort((a, b) => Number(b.id === this.#selected) - Number(a.id === this.#selected) || b.facing - a.facing);
-    const taken: { x: number; y: number; w: number }[] = [];
+    const taken: { x: number; y: number; w: number; h?: number }[] = [];
     for (const { id, marker, facing } of ranked) {
       const visible = facing > 1 / distance + 0.03;
       marker.group.visible = visible;
@@ -416,16 +516,102 @@ export class Globe {
       // Ancora na borda inferior da foto da frente, já com a inclinação dela.
       marker.group.updateMatrixWorld();
       const card = marker.cards[0];
-      const drop = card ? (card.geometry as PlaneGeometry).parameters.height / 2 - card.position.y : 0;
+      const cardParams = card ? (card.geometry as PlaneGeometry).parameters : null;
+      const drop = card && cardParams ? cardParams.height / 2 - card.position.y : 0;
       const anchor = marker.group.localToWorld(new Vector3(0, -drop, card?.position.z ?? 0)).project(this.#camera);
       const x = (anchor.x * 0.5 + 0.5) * this.#size.width;
       const y = (-anchor.y * 0.5 + 0.5) * this.#size.height + 8;
       const w = (label.textContent?.length ?? 0) * 7.5 + 28;
-      const free = !taken.some((other) => Math.abs(other.x - x) < (other.w + w) / 2 && Math.abs(other.y - y) < 34);
+      const free = !taken.some((other) => Math.abs(other.x - x) < (other.w + w) / 2 && Math.abs(other.y - y) < (other.h ?? 34));
       const show = visible && free;
-      if (show) taken.push({ x, y, w });
+      if (show) {
+        taken.push({ x, y, w, h: 34 });
+        if (card && cardParams) {
+          // Reserva também a área aproximada da foto acima do rótulo para países não sobreporem.
+          const top = marker.group.localToWorld(new Vector3(0, card.position.y + cardParams.height / 2, card.position.z)).project(this.#camera);
+          const left = marker.group.localToWorld(new Vector3(-cardParams.width / 2, card.position.y, card.position.z)).project(this.#camera);
+          const right = marker.group.localToWorld(new Vector3(cardParams.width / 2, card.position.y, card.position.z)).project(this.#camera);
+          const topY = (-top.y * 0.5 + 0.5) * this.#size.height;
+          const cardW = Math.max(48, Math.abs(right.x - left.x) * 0.5 * this.#size.width + 16);
+          const cardH = Math.max(40, Math.abs(y - topY) + 12);
+          taken.push({ x, y: (topY + y) / 2, w: cardW, h: cardH });
+        }
+      }
       label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;
       label.dataset.visible = String(show);
+    }
+    this.#updateCountryLabels(direction, distance, taken);
+  }
+
+  #updateCountryLabels(direction: Vector3, distance: number, taken: { x: number; y: number; w: number; h?: number }[]) {
+    if (!this.#showCountries) {
+      for (const el of this.#countryPool) el.dataset.visible = 'false';
+      return;
+    }
+    // Zoom mais próximo revela países menores.
+    const rest = this.#restDistance();
+    const zoomFactor = Math.max(0, Math.min(1, (rest - distance) / Math.max(0.2, rest - MIN_DISTANCE)));
+    const minArea = zoomFactor > 0.55 ? 2 : zoomFactor > 0.25 ? 8 : 24;
+    const maxLabels = zoomFactor > 0.45 ? MAX_COUNTRY_LABELS : 16;
+    const labelRadius = WORLD_STYLE_CONFIG[this.#worldStyle].markerBaseRadius;
+    const palette = COUNTRY_PALETTES[this.#worldStyle];
+
+    const candidates: { country: CountryRecord; position: Vector3; visited: boolean }[] = [];
+    for (const node of this.#countryNodes) {
+      const visited = Boolean(node.country.iso2 && this.#visitedIso2.has(node.country.iso2));
+      if (!visited && node.country.areaWeight < minArea) continue;
+      if (node.position.dot(direction) <= 1 / distance + 0.14) continue;
+      candidates.push({ country: node.country, position: node.position, visited });
+    }
+    candidates.sort((a, b) => Number(b.visited) - Number(a.visited) || b.country.areaWeight - a.country.areaWeight);
+
+    let used = 0;
+    const proj = new Vector3();
+    const visibleRight = Math.max(120, this.#size.width - this.#inset.targetX * 2);
+    const visibleBottom = Math.max(120, this.#size.height - this.#inset.targetY * 2);
+    for (const { country, position, visited } of candidates) {
+      if (used >= maxLabels) break;
+      proj.copy(position).multiplyScalar(labelRadius).project(this.#camera);
+      const x = (proj.x * 0.5 + 0.5) * this.#size.width;
+      const y = (-proj.y * 0.5 + 0.5) * this.#size.height;
+      const name = getCountryName(country.iso2, country.fallbackName, this.#lang);
+      const w = name.length * 6.5 + 42;
+      const h = 24;
+      if (x - w / 2 < 10 || x + w / 2 > visibleRight - 10 || y < 56 || y > visibleBottom - 20) continue;
+
+      const collides = taken.some((other) => Math.abs(other.x - x) < (other.w + w) / 2 && Math.abs(other.y - y) < ((other.h ?? h) + h) / 2 + 4);
+      if (collides) continue;
+
+      taken.push({ x, y, w, h });
+      const el = this.#countryPool[used++]!;
+      const badgeColor = palette[country.colorIndex % palette.length] ?? '#666';
+      el.dataset.visible = 'true';
+      el.dataset.visited = String(visited);
+      el.dataset.iso = country.iso2;
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+
+      const badgeText = this.#hasFlagEmoji && country.flag ? country.flag : country.iso2;
+      const badgeClass = this.#hasFlagEmoji && country.flag ? 'country-flag' : 'country-code';
+      const key = `${this.#lang}|${country.iso2}|${badgeClass}`;
+      if (el.dataset.key !== key) {
+        el.dataset.key = key;
+        el.textContent = '';
+        if (badgeText) {
+          const badge = document.createElement('span');
+          badge.className = badgeClass;
+          badge.textContent = badgeText;
+          if (badgeClass === 'country-code') badge.style.setProperty('--flag-accent', badgeColor);
+          el.append(badge);
+        }
+        const label = document.createElement('span');
+        label.className = 'country-name';
+        label.textContent = name;
+        el.append(label);
+      }
+    }
+
+    for (let i = used; i < this.#countryPool.length; i++) {
+      this.#countryPool[i]!.dataset.visible = 'false';
     }
   }
 

@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { Check, CloudUpload, Images, LoaderCircle, Plus, SwatchBook, X } from '@lucide/svelte';
+  import { Check, Cloud, CloudUpload, Images, LoaderCircle, Plus, SwatchBook, X } from '@lucide/svelte';
   import { registerSW } from 'virtual:pwa-register';
   import type { Globe } from './lib/globe/globe';
   import { i18n, t } from './lib/i18n/index.svelte';
+  import { clusterLocatedItems } from './lib/photos/cluster';
+  import { isTripAlbumArchive, readTakeoutZip } from './lib/photos/takeout';
   import { album } from './lib/state/album.svelte';
   import { backup } from './lib/state/backup.svelte';
   import { THEME_META, style } from './lib/state/style.svelte';
@@ -10,12 +12,13 @@
   import BackupPanel from './lib/ui/BackupPanel.svelte';
   import GlobeView from './lib/ui/GlobeView.svelte';
   import Lightbox from './lib/ui/Lightbox.svelte';
+  import PhotosImportPanel from './lib/ui/PhotosImportPanel.svelte';
   import PlaceBar from './lib/ui/PlaceBar.svelte';
   import StylePicker from './lib/ui/StylePicker.svelte';
   import TripList from './lib/ui/TripList.svelte';
   import TripPanel from './lib/ui/TripPanel.svelte';
 
-  type View = { name: 'globe' | 'list' | 'backup' | 'placing' } | { name: 'trip'; id: string };
+  type View = { name: 'globe' | 'list' | 'backup' | 'placing' | 'import' } | { name: 'trip'; id: string };
   let view = $state.raw<View>({ name: 'globe' });
   let photo = $state<number | null>(null);
   let pickerOpen = $state(false);
@@ -26,9 +29,11 @@
   let seeding = $state(false);
 
   const trip = $derived(view.name === 'trip' ? album.find(view.id) : undefined);
-  const wide = $derived(width >= 768);
-  const panelOpen = $derived(view.name === 'list' || view.name === 'backup' || trip !== undefined);
-  const inset = $derived({ right: panelOpen && wide ? 400 : 0, bottom: panelOpen && !wide ? height * 0.62 - 56 : 0 });
+  const shortLandscape = $derived(width > height && height <= 540);
+  const sideLayout = $derived(width >= 768 || shortLandscape);
+  const panelWidth = $derived(shortLandscape ? Math.min(380, Math.round(width * 0.52)) : 400);
+  const panelOpen = $derived(view.name === 'list' || view.name === 'backup' || view.name === 'import' || trip !== undefined);
+  const inset = $derived({ right: panelOpen && sideLayout ? panelWidth : 0, bottom: panelOpen && !sideLayout ? height * 0.62 - 56 : 0 });
 
   void album.load();
   const updateSW = registerSW({
@@ -66,11 +71,52 @@
     void album.addPhotos(created.id, files);
   }
   async function placePhotos(files: File[]) {
-    const gps = await album.locate(files);
-    pending = files;
-    if (gps) return createAt(gps.lat, gps.lon);
-    startPlacing(files);
-    toasts.show(t('place.noGps'));
+    const { located, unlocated } = await album.locateAll(files);
+    if (!located.length) {
+      pending = files;
+      startPlacing(files);
+      toasts.show(t('place.noGps'));
+      return;
+    }
+    const clusters = clusterLocatedItems(located, 45);
+    if (clusters.length === 1) {
+      // Um único destino: mantém o fluxo original e inclui todas as fotos do lote (mesmo sem GPS).
+      pending = files;
+      return createAt(clusters[0]!.lat, clusters[0]!.lon);
+    }
+    const summary = await album.importLocated(located);
+    toasts.show(t('import.done', { trips: summary.tripsCreated || 1, photos: summary.photosAdded, countries: summary.countries }));
+    if (unlocated.length) {
+      startPlacing(unlocated);
+      toasts.show(t('place.noGps'));
+    } else if (summary.firstTripId) {
+      openTrip(summary.firstTripId);
+    }
+  }
+  async function handleDroppedZip(zip: File) {
+    if (await isTripAlbumArchive(zip)) {
+      await backup.fromFile(zip);
+      return;
+    }
+    try {
+      const result = await readTakeoutZip(zip);
+      if (!result.located.length && !result.unlocated.length) {
+        toasts.show(t('takeout.empty'));
+        return;
+      }
+      if (result.located.length) {
+        const summary = await album.importLocated(result.located);
+        toasts.show(t('import.done', { trips: summary.tripsCreated || 1, photos: summary.photosAdded, countries: summary.countries }));
+        if (result.unlocated.length) startPlacing(result.unlocated);
+        else if (summary.firstTripId) openTrip(summary.firstTripId);
+      } else {
+        startPlacing(result.unlocated);
+        toasts.show(t('place.noGps'));
+      }
+    } catch (error) {
+      console.error(error);
+      toasts.show(t('error.corrupt'), { tone: 'error' });
+    }
   }
   async function samples() {
     seeding = true;
@@ -88,7 +134,7 @@
     const files = [...(event.dataTransfer?.files ?? [])];
     const zip = files.find((file) => file.name.toLowerCase().endsWith('.zip'));
     const images = files.filter((file) => file.type.startsWith('image/') || /\.hei[cf]$/i.test(file.name));
-    if (zip) void backup.fromFile(zip);
+    if (zip) void handleDroppedZip(zip);
     else if (images.length && trip) void album.addPhotos(trip.id, images);
     else if (images.length) void placePhotos(images);
   }
@@ -114,34 +160,75 @@
     onadd={(lat, lon) => createAt(lat, lon)}
   />
 
-  <header class="pointer-events-none fixed inset-x-0 top-0 z-10 flex items-start justify-between gap-4 p-4 pt-[max(1rem,env(safe-area-inset-top))] md:p-6">
+  <header
+    class={[
+      'app-header pointer-events-none fixed inset-x-0 top-0 z-10 flex items-start justify-between gap-2',
+      shortLandscape
+        ? 'px-[max(0.75rem,env(safe-area-inset-left))] pt-[max(0.625rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))]'
+        : 'p-4 pt-[max(1rem,env(safe-area-inset-top))] md:gap-4 md:p-6',
+    ]}
+  >
     <div class="min-w-0">
-      <h1 class="app-title text-2xl leading-none md:text-[1.75rem]">{t('app.title')}</h1>
+      <h1 class={['app-title truncate leading-none', shortLandscape ? 'text-xl' : 'text-2xl md:text-[1.75rem]']}>{t('app.title')}</h1>
       {#if album.trips.length}
-        <p class="save-pill mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-print" role="status">
-          {#if album.saving}<LoaderCircle size={13} class="animate-spin" />{t('save.saving')}{:else}<Check size={13} />{t('save.saved')}{/if}
+        <p class="save-pill mt-1.5 inline-flex max-w-full items-center gap-1.5 truncate px-2.5 py-1 text-xs font-medium text-print md:mt-2" role="status">
+          {#if album.saving}<LoaderCircle size={13} class="shrink-0 animate-spin" />{t('save.saving')}{:else}<Check size={13} class="shrink-0" />{t('save.saved')}{/if}
         </p>
       {/if}
     </div>
 
     {#if !panelOpen}
-      <div class="pointer-events-auto flex items-center gap-2">
+      <div class="pointer-events-auto flex shrink-0 items-center gap-1.5 md:gap-2">
         <button
           type="button"
-          class={['btn px-3', pickerOpen && 'btn-film']}
+          class={['btn shrink-0 whitespace-nowrap px-3 xl:px-4', pickerOpen && 'btn-film']}
           data-testid="style-picker-trigger"
           aria-expanded={pickerOpen}
           aria-label={t('style.button')}
           onclick={() => (pickerOpen = !pickerOpen)}
         >
           <SwatchBook size={18} />
-          <span class="hidden lg:inline">{t('style.button')}</span>
+          <span class="hidden xl:inline">{t('style.button')}</span>
         </button>
 
-        <nav class="hidden items-center gap-2 md:flex">
-          <button class="btn" onclick={() => openView({ name: 'list' })}><Images size={18} />{t('nav.trips')}</button>
-          <button class="btn" onclick={() => openView({ name: 'backup' })}><CloudUpload size={18} />{t('backup.drive')}</button>
-          <button class="btn btn-film" onclick={() => startPlacing()}><Plus size={18} />{t('nav.add')}</button>
+        <nav class={[shortLandscape ? 'flex' : 'hidden md:flex', 'items-center gap-1.5 md:gap-2']} aria-label={t('nav.trips')}>
+          <button
+            type="button"
+            class="btn shrink-0 whitespace-nowrap px-3 xl:px-4"
+            aria-label={t('nav.trips')}
+            onclick={() => openView({ name: 'list' })}
+          >
+            <Images size={18} />
+            <span class={shortLandscape ? 'hidden' : 'hidden lg:inline'}>{t('nav.trips')}</span>
+          </button>
+          <button
+            type="button"
+            class="btn shrink-0 whitespace-nowrap px-3 xl:px-4"
+            data-testid="import-photos-trigger"
+            aria-label={t('nav.import')}
+            onclick={() => openView({ name: 'import' })}
+          >
+            <Cloud size={18} />
+            <span class={shortLandscape ? 'hidden' : 'hidden xl:inline'}>{t('nav.import')}</span>
+          </button>
+          <button
+            type="button"
+            class="btn shrink-0 whitespace-nowrap px-3 xl:px-4"
+            aria-label={t('backup.drive')}
+            onclick={() => openView({ name: 'backup' })}
+          >
+            <CloudUpload size={18} />
+            <span class={shortLandscape ? 'hidden' : 'hidden xl:inline'}>{t('backup.drive')}</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-film shrink-0 whitespace-nowrap px-3 xl:px-4"
+            aria-label={t('nav.add')}
+            onclick={() => startPlacing()}
+          >
+            <Plus size={18} />
+            <span class={shortLandscape ? 'hidden' : 'hidden md:inline'}>{t('nav.add')}</span>
+          </button>
         </nav>
       </div>
     {/if}
@@ -154,25 +241,39 @@
   {#if album.status === 'failed'}
     <p class="surface-card fixed inset-x-4 bottom-28 z-10 mx-auto max-w-md border-danger p-4 text-sm" role="alert">{t('load.failed')}</p>
   {:else if album.status === 'ready' && view.name === 'globe' && (!album.trips.length || seeding)}
-    <section class="surface-card fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 p-5 md:right-auto md:bottom-6 md:left-6 md:max-w-sm">
-      <h2 class="text-xl leading-tight md:text-2xl">{t('empty.title')}</h2>
-      <p class="mt-1.5 text-sm leading-relaxed text-muted">{t('empty.body')}</p>
-      <button class="btn mt-4" onclick={samples} disabled={seeding}>{#if seeding}<LoaderCircle size={18} class="animate-spin" />{/if}{t('empty.samples')}</button>
+    <section
+      class={[
+        'surface-card fixed z-10',
+        shortLandscape
+          ? 'right-auto bottom-3 left-[max(0.75rem,env(safe-area-inset-left))] max-w-xs p-3.5'
+          : 'inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] p-5 md:right-auto md:bottom-6 md:left-6 md:max-w-sm',
+      ]}
+    >
+      <h2 class={[shortLandscape ? 'text-lg leading-tight' : 'text-xl leading-tight md:text-2xl']}>{t('empty.title')}</h2>
+      <p class={[shortLandscape ? 'mt-1 text-xs leading-snug text-muted' : 'mt-1.5 text-sm leading-relaxed text-muted']}>{t('empty.body')}</p>
+      <div class={[shortLandscape ? 'mt-2.5 flex flex-wrap gap-1.5' : 'mt-4 flex flex-wrap gap-2']}>
+        <button class={['btn', shortLandscape && 'px-3 text-xs']} onclick={samples} disabled={seeding}>{#if seeding}<LoaderCircle size={16} class="animate-spin" />{/if}{t('empty.samples')}</button>
+        <button class={['btn', shortLandscape && 'px-3 text-xs']} onclick={() => openView({ name: 'import' })}><Cloud size={16} />{t('nav.import')}</button>
+      </div>
     </section>
   {/if}
 
   {#if view.name === 'globe'}
-    <nav class="mobile-nav fixed inset-x-0 bottom-0 z-10 grid grid-cols-3 bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-      <button class="tab" onclick={() => openView({ name: 'list' })}><Images size={20} />{t('nav.trips')}</button>
-      <button class="tab text-film" onclick={() => startPlacing()}><Plus size={20} />{t('nav.addShort')}</button>
-      <button class="tab" onclick={() => openView({ name: 'backup' })}><CloudUpload size={20} />{t('nav.backup')}</button>
-    </nav>
+    {#if !shortLandscape}
+      <nav class="mobile-nav fixed inset-x-0 bottom-0 z-10 grid grid-cols-3 bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
+        <button class="tab" onclick={() => openView({ name: 'list' })}><Images size={20} />{t('nav.trips')}</button>
+        <button class="tab text-film" onclick={() => startPlacing()}><Plus size={20} />{t('nav.addShort')}</button>
+        <button class="tab" onclick={() => openView({ name: 'backup' })}><CloudUpload size={20} />{t('nav.backup')}</button>
+      </nav>
+    {/if}
   {:else if view.name === 'list'}
     <TripList onclose={close} onopen={openTrip} onadd={() => startPlacing()} />
   {:else if view.name === 'backup'}
-    <BackupPanel onclose={close} backend={globe?.backend ?? ''} />
+    <BackupPanel onclose={close} onimport={() => openView({ name: 'import' })} backend={globe?.backend ?? ''} />
+  {:else if view.name === 'import'}
+    <PhotosImportPanel onclose={close} onopen={openTrip} onplace={(files) => startPlacing(files)} />
   {:else if view.name === 'placing'}
-    <PlaceBar pending={pending.length} onplace={({ lat, lon, name }) => createAt(lat, lon, name)} onphotos={placePhotos} oncancel={() => ((pending = []), close())} />
+    <PlaceBar pending={pending.length} onplace={({ lat, lon, name }) => createAt(lat, lon, name)} onphotos={placePhotos} onimport={() => openView({ name: 'import' })} oncancel={() => ((pending = []), close())} />
   {:else if trip}
     {#key trip.id}
       <TripPanel {trip} onclose={close} onback={() => openView({ name: 'list' })} onphoto={(index) => (photo = index)} />
@@ -183,7 +284,7 @@
     <Lightbox {trip} start={photo} onclose={() => (photo = null)} />
   {/if}
 
-  <div class="pointer-events-none fixed inset-x-4 top-20 z-30 flex flex-col items-center gap-2" aria-live="polite">
+  <div class={['pointer-events-none fixed inset-x-4 z-30 flex flex-col items-center gap-2', shortLandscape ? 'top-14' : 'top-20']} aria-live="polite">
     {#each toasts.items as toast (toast.id)}
       <div class="toast pointer-events-auto flex max-w-md items-center gap-2 bg-raised py-1 pr-1 pl-4 {toast.tone === 'error' ? 'toast-error' : ''}" role={toast.tone === 'error' ? 'alert' : 'status'}>
         <p class="py-2 text-sm">{toast.text}</p>

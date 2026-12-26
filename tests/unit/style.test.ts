@@ -66,4 +66,17 @@ describe('StyleState', () => {
     expect(UI_THEMES).toEqual(['editorial-dark', 'swiss-stone', 'ink-zine', 'parchment-atlas']);
     expect(STYLE_PRESETS).toHaveLength(4);
   });
+
+  it('persiste opções de países no globo (showCountries e countryColors)', () => {
+    const state = new StyleState();
+    expect(state.showCountries).toBe(true);
+    expect(state.countryColors).toBe(false);
+
+    state.showCountries = false;
+    state.countryColors = true;
+
+    const reloaded = new StyleState();
+    expect(reloaded.showCountries).toBe(false);
+    expect(reloaded.countryColors).toBe(true);
+  });
 });

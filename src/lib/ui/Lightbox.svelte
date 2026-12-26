@@ -46,7 +46,7 @@
     onscroll={() => (index = Math.max(0, Math.min(trip.photoIds.length - 1, Math.round(track.scrollLeft / track.clientWidth))))}
   >
     {#each trip.photoIds as id, position (id)}
-      <div class="flex h-full w-full shrink-0 snap-center items-center justify-center px-2 py-16 md:px-20">
+      <div class="lightbox-slide flex h-full w-full shrink-0 snap-center items-center justify-center px-2 py-16 md:px-20">
         {#if Math.abs(position - index) <= 1}
           <PhotoImage {id} full alt="{trip.name} {position + 1}" class="max-h-full max-w-full object-contain" />
         {/if}
@@ -87,5 +87,10 @@
   }
   .lightbox-btn:disabled {
     opacity: 0.35;
+  }
+  @media (orientation: landscape) and (max-height: 540px) {
+    .lightbox-slide {
+      padding-block: 3rem;
+    }
   }
 </style>
