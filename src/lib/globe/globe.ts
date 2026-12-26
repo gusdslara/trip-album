@@ -333,6 +333,39 @@ export class Globe {
     this.invalidate();
   }
 
+  /** Aproxima (< 1) ou afasta (> 1) mantendo a direção atual da câmera. */
+  zoomBy(factor: number) {
+    const fromDistance = this.#camera.position.length();
+    const toDistance = Math.min(this.#controls.maxDistance, Math.max(MIN_DISTANCE, fromDistance * factor));
+    const direction = this.#camera.position.clone().normalize();
+    if (this.#calm.matches) {
+      this.#flight = null;
+      this.#camera.position.copy(direction).setLength(toDistance);
+      this.invalidate();
+      return;
+    }
+    this.#flight = {
+      from: direction,
+      to: direction,
+      start: performance.now(),
+      fromDistance,
+      toDistance,
+    };
+    this.invalidate();
+  }
+
+  /** Volta suavemente à visão panorâmica inicial do globo. */
+  resetView() {
+    this.#flight = {
+      from: this.#camera.position.clone().normalize(),
+      to: toVector(8, -30),
+      start: this.#calm.matches ? -Infinity : performance.now(),
+      fromDistance: this.#camera.position.length(),
+      toDistance: this.#restDistance(),
+    };
+    this.invalidate();
+  }
+
   /** Desloca o centro do globo para a área que os painéis deixam livre (px). */
   setInset(right: number, bottom: number) {
     this.#inset.targetX = right / 2;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Cloud, ExternalLink, FileArchive, FolderOpen, Images, LoaderCircle, Settings2, X } from '@lucide/svelte';
+  import { Cloud, ExternalLink, FileArchive, FolderOpen, Images, KeyRound, LoaderCircle, ShieldCheck, X } from '@lucide/svelte';
   import {
     getEnvGoogleClientId,
     getGoogleClientId,
@@ -196,7 +196,10 @@
 </script>
 
 <Panel title={t('import.title')} {onclose}>
-  <p class="text-sm leading-relaxed text-muted">{t('import.intro')}</p>
+  <p class="flex items-start gap-2 rounded-control border border-line bg-space p-3 text-xs leading-relaxed text-muted">
+    <ShieldCheck size={16} strokeWidth={1.75} class="mt-0.5 shrink-0 text-film" />
+    <span>{t('import.intro')}</span>
+  </p>
 
   {#if statusText}
     <div class="mt-4 flex items-center gap-2.5 rounded-control border border-line bg-space p-3 text-sm" role="status">
@@ -243,7 +246,7 @@
     {#if !hasEnvClientId}
       <details class="mt-3 min-w-0 rounded-control border border-line bg-space p-3" open={!configured}>
         <summary class="flex min-h-8 items-center gap-2 text-xs font-semibold text-muted">
-          <Settings2 size={14} class="shrink-0" /><span class="min-w-0 break-words">{configured ? t('gphotos.clientIdSaved') : t('gphotos.clientIdSetup')}</span>
+          <KeyRound size={14} strokeWidth={1.75} class="shrink-0" /><span class="min-w-0 break-words">{configured ? t('gphotos.clientIdSaved') : t('gphotos.clientIdSetup')}</span>
         </summary>
         <form class="mt-2.5 space-y-2" onsubmit={saveClientId}>
           <input

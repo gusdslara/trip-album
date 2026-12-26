@@ -1,5 +1,21 @@
 <script lang="ts">
-  import { Cloud, CloudUpload, Download, ExternalLink, FolderOpen, History, LoaderCircle, MonitorDown, Send } from '@lucide/svelte';
+  import {
+    Clock,
+    Cloud,
+    CloudUpload,
+    Cpu,
+    Download,
+    ExternalLink,
+    FolderOpen,
+    Globe,
+    HardDrive,
+    History,
+    Layers,
+    LoaderCircle,
+    MonitorDown,
+    Send,
+    SwatchBook,
+  } from '@lucide/svelte';
   import { driveConfigured, preloadGoogle } from '../backup/drive';
   import { sharesArchives } from '../backup/share';
   import { formatBytes, formatDateTime, i18n, languages, t } from '../i18n/index.svelte';
@@ -77,9 +93,12 @@
       </div>
     {/if}
     {#if !empty}
-      <p class="mt-3 text-sm">
-        {album.lastBackup ? t('backup.last', { when: formatDateTime(album.lastBackup) }) : t('backup.never')}
-        {#if album.lastBackup && album.lastChange > album.lastBackup}<span class="font-medium text-film"> {t('backup.changed')}</span>{/if}
+      <p class="mt-3 flex items-start gap-1.5 text-sm">
+        <Clock size={14} strokeWidth={1.75} class="mt-0.5 shrink-0 text-muted" />
+        <span>
+          {album.lastBackup ? t('backup.last', { when: formatDateTime(album.lastBackup) }) : t('backup.never')}
+          {#if album.lastBackup && album.lastChange > album.lastBackup}<span class="font-medium text-film"> {t('backup.changed')}</span>{/if}
+        </span>
       </p>
     {/if}
     {#if driveConfigured}
@@ -121,7 +140,7 @@
   </section>
 
   <section class="mt-7 space-y-3 border-t border-line pt-6">
-    <h3 class="field-label mb-0">{t('style.section')}</h3>
+    <h3 class="field-label mb-0 flex items-center gap-1.5"><SwatchBook size={13} strokeWidth={1.75} />{t('style.section')}</h3>
     <div class="grid grid-cols-2 gap-1.5">
       {#each STYLE_PRESETS as preset (preset.id)}
         <button
@@ -160,7 +179,7 @@
         class="btn w-full justify-between px-3 text-sm"
         onclick={() => (style.showCountries = !style.showCountries)}
       >
-        <span>{t('countries.show')}</span>
+        <span class="inline-flex items-center gap-2"><Globe size={15} strokeWidth={1.75} class="text-muted" />{t('countries.show')}</span>
         <span class={['text-xs font-semibold', style.showCountries ? 'text-film' : 'text-muted']}>{style.showCountries ? 'ON' : 'OFF'}</span>
       </button>
       <button
@@ -170,7 +189,7 @@
         class="btn w-full justify-between px-3 text-sm"
         onclick={() => (style.countryColors = !style.countryColors)}
       >
-        <span>{t('countries.colors')}</span>
+        <span class="inline-flex items-center gap-2"><Layers size={15} strokeWidth={1.75} class="text-muted" />{t('countries.colors')}</span>
         <span class={['text-xs font-semibold', style.countryColors ? 'text-film' : 'text-muted']}>{style.countryColors ? 'ON' : 'OFF'}</span>
       </button>
     </div>
@@ -189,8 +208,11 @@
       testid="select-language"
       onchange={(value) => (i18n.lang = value as typeof i18n.lang)}
     />
-    <p class="text-xs leading-relaxed text-muted">
-      {t('settings.storage', { used: formatBytes(used) })}{#if backend}<br />{t('settings.graphics', { backend })}{/if}
-    </p>
+    <div class="space-y-1 text-xs leading-relaxed text-muted">
+      <p class="flex items-center gap-1.5"><HardDrive size={13} strokeWidth={1.75} />{t('settings.storage', { used: formatBytes(used) })}</p>
+      {#if backend}
+        <p class="flex items-center gap-1.5"><Cpu size={13} strokeWidth={1.75} />{t('settings.graphics', { backend })}</p>
+      {/if}
+    </div>
   </section>
 </Panel>

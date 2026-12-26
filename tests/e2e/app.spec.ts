@@ -327,3 +327,39 @@ test('conecta Google Photos Picker API simulada e posiciona foto no globo', asyn
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
   await expect(page.getByRole('button', { name: 'Abrir foto 1' })).toBeVisible();
 });
+
+test('explora fotos direto na tela inicial pelo TripDock e navega entre viagens', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Ver com exemplos' }).click();
+  await expect(page.getByTestId('trip-dock')).toBeVisible();
+
+  const initialText = await page.getByTestId('trip-dock').innerText();
+  await page.getByTestId('dock-next-trip').click();
+  await expect.poll(async () => await page.getByTestId('trip-dock').innerText()).not.toBe(initialText);
+
+  // Abre lightbox direto do dock sem entrar no painel de edição
+  await page.getByTestId('dock-open-lightbox').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  // Controles inteligentes do globo (zoom, reset e guia)
+  await page.getByTestId('globe-zoom-in').click();
+  await page.getByTestId('globe-zoom-out').click();
+  await page.getByTestId('globe-reset').click();
+  await page.getByTestId('controls-help-trigger').click();
+  await expect(page.getByTestId('controls-help')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('controls-help')).toBeHidden();
+});
+
+test('busca cidade offline pela busca rápida e cria viagem em 1 clique', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('quick-search-trigger').click();
+  const modal = page.getByTestId('quick-search');
+  await expect(modal).toBeVisible();
+  await page.getByTestId('quick-search-input').fill('toquio');
+  await expect(modal.getByText(/Tóquio/)).toBeVisible();
+  await page.getByTestId('quick-search-create-0').click();
+  await expect(page.getByLabel('Lugar')).toHaveValue(/Tóquio/);
+});

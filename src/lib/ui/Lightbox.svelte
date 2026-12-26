@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Trash2, X } from '@lucide/svelte';
   import type { Trip } from '../domain/album';
-  import { t } from '../i18n/index.svelte';
+  import { formatMonth, t } from '../i18n/index.svelte';
   import { album } from '../state/album.svelte';
   import PhotoImage from './PhotoImage.svelte';
 
@@ -19,8 +19,15 @@
     dialog.showModal();
     track.scrollLeft = start * track.clientWidth;
   }
+  function goTo(target: number) {
+    const clamped = Math.max(0, Math.min(trip.photoIds.length - 1, target));
+    track.scrollTo({
+      left: clamped * track.clientWidth,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
   function go(step: number) {
-    track.scrollTo({ left: (index + step) * track.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    goTo(index + step);
   }
   function onkeydown(event: KeyboardEvent) {
     if (event.key === 'ArrowLeft') go(-1);
@@ -46,7 +53,7 @@
     onscroll={() => (index = Math.max(0, Math.min(trip.photoIds.length - 1, Math.round(track.scrollLeft / track.clientWidth))))}
   >
     {#each trip.photoIds as id, position (id)}
-      <div class="lightbox-slide flex h-full w-full shrink-0 snap-center items-center justify-center px-2 py-16 md:px-20">
+      <div class="lightbox-slide flex h-full w-full shrink-0 snap-center items-center justify-center px-2 pt-16 pb-20 md:px-20">
         {#if Math.abs(position - index) <= 1}
           <PhotoImage {id} full alt="{trip.name} {position + 1}" class="max-h-full max-w-full object-contain" />
         {/if}
@@ -54,12 +61,34 @@
     {/each}
   </div>
   <div class="absolute inset-x-0 top-0 flex items-center gap-1 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-    <p class="flex-1 px-3 text-sm font-medium tabular-nums" aria-live="polite">{index + 1} / {trip.photoIds.length}</p>
-    <button class="lightbox-btn" onclick={remove} aria-label={t('photo.delete')}><Trash2 size={20} /></button>
-    <button class="lightbox-btn" onclick={onclose} aria-label={t('common.close')}><X size={22} /></button>
+    <div class="min-w-0 flex-1 px-3">
+      <p class="truncate text-sm font-semibold">{trip.name || t('trip.untitled')}</p>
+      <p class="text-xs opacity-75 tabular-nums" aria-live="polite">
+        {index + 1} / {trip.photoIds.length}{#if trip.date} · {formatMonth(trip.date)}{/if}
+      </p>
+    </div>
+    <button class="lightbox-btn" onclick={remove} aria-label={t('photo.delete')}><Trash2 size={20} strokeWidth={1.75} /></button>
+    <button class="lightbox-btn" onclick={onclose} aria-label={t('common.close')}><X size={22} strokeWidth={1.75} /></button>
   </div>
-  <button class="lightbox-btn absolute top-1/2 left-3 hidden -translate-y-1/2 md:inline-flex" onclick={() => go(-1)} disabled={index === 0} aria-label={t('photo.prev')}><ChevronLeft size={28} /></button>
-  <button class="lightbox-btn absolute top-1/2 right-3 hidden -translate-y-1/2 md:inline-flex" onclick={() => go(1)} disabled={index >= trip.photoIds.length - 1} aria-label={t('photo.next')}><ChevronRight size={28} /></button>
+  {#if trip.photoIds.length > 1}
+    <button class="lightbox-btn lightbox-arrow absolute top-1/2 left-2 -translate-y-1/2 md:left-3" onclick={() => go(-1)} disabled={index === 0} aria-label={t('photo.prev')}><ChevronLeft size={26} strokeWidth={1.75} /></button>
+    <button class="lightbox-btn lightbox-arrow absolute top-1/2 right-2 -translate-y-1/2 md:right-3" onclick={() => go(1)} disabled={index >= trip.photoIds.length - 1} aria-label={t('photo.next')}><ChevronRight size={26} strokeWidth={1.75} /></button>
+
+    <div class="lightbox-strip absolute inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex justify-center px-3">
+      <div class="flex max-w-full gap-1.5 overflow-x-auto rounded-lg bg-black/55 p-1.5 [scrollbar-width:none]">
+        {#each trip.photoIds as id, position (id)}
+          <button
+            type="button"
+            class={['size-11 shrink-0 overflow-hidden rounded border-2 transition-opacity', position === index ? 'border-white opacity-100' : 'border-transparent opacity-55 hover:opacity-85']}
+            aria-label={t('photo.open', { n: position + 1 })}
+            onclick={() => goTo(position)}
+          >
+            <PhotoImage {id} alt="" class="h-full w-full object-cover" />
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
 </dialog>
 
 <style>
@@ -79,18 +108,22 @@
     color: oklch(0.96 0.005 90);
     transition: background-color 150ms;
   }
+  .lightbox-arrow {
+    background: oklch(0 0 0 / 0.35);
+  }
   .lightbox-btn:hover:not(:disabled) {
-    background: oklch(1 0 0 / 0.12);
+    background: oklch(1 0 0 / 0.14);
   }
   .lightbox-btn:active:not(:disabled) {
-    background: oklch(1 0 0 / 0.2);
+    background: oklch(1 0 0 / 0.22);
   }
   .lightbox-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.25;
   }
   @media (orientation: landscape) and (max-height: 540px) {
     .lightbox-slide {
-      padding-block: 3rem;
+      padding-top: 3rem;
+      padding-bottom: 4.5rem;
     }
   }
 </style>

@@ -1,9 +1,13 @@
+import { findCountryAt } from './geo/countries';
+
 const SERVICE = 'https://nominatim.openstreetmap.org';
 
 export interface Place {
   name: string;
   lat: number;
   lon: number;
+  iso2?: string;
+  flag?: string;
 }
 interface NominatimResult {
   lat: string;
@@ -18,8 +22,17 @@ function placeName({ address = {}, name, display_name }: NominatimResult) {
   return [...new Set([local, address.country].filter(Boolean))].join(', ') || display_name;
 }
 
-async function query<T>(path: string, params: Record<string, string>): Promise<T> {
-  const response = await fetch(`${SERVICE}/${path}?${new URLSearchParams({ format: 'jsonv2', addressdetails: '1', ...params })}`, { signal: AbortSignal.timeout(8000) });
+function combinedSignal(external?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(8000);
+  if (!external) return timeout;
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([external, timeout]);
+  return external;
+}
+
+async function query<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${SERVICE}/${path}?${new URLSearchParams({ format: 'jsonv2', addressdetails: '1', ...params })}`, {
+    signal: combinedSignal(signal),
+  });
   if (!response.ok) throw new Error(`nominatim ${response.status}`);
   return response.json() as Promise<T>;
 }
@@ -34,7 +47,18 @@ export async function reverseGeocode(lat: number, lon: number, lang: string): Pr
   }
 }
 
-export async function searchPlaces(text: string, lang: string): Promise<Place[]> {
-  const results = await query<NominatimResult[]>('search', { q: text, limit: '5', 'accept-language': lang });
-  return results.map((result) => ({ name: placeName(result), lat: Number(result.lat), lon: Number(result.lon) }));
+export async function searchPlaces(text: string, lang: string, signal?: AbortSignal): Promise<Place[]> {
+  const results = await query<NominatimResult[]>('search', { q: text, limit: '5', 'accept-language': lang }, signal);
+  return results.map((result) => {
+    const lat = Number(result.lat);
+    const lon = Number(result.lon);
+    const country = findCountryAt(lat, lon);
+    return {
+      name: placeName(result),
+      lat,
+      lon,
+      iso2: country?.iso2 || undefined,
+      flag: country?.flag || undefined,
+    };
+  });
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, X } from '@lucide/svelte';
+  import { Check, Globe, Layers, Palette, SlidersHorizontal, X } from '@lucide/svelte';
   import { t } from '../i18n/index.svelte';
   import type { MessageKey } from '../i18n/messages';
   import {
@@ -50,9 +50,9 @@
   aria-label={t('style.title')}
 >
   <header class="flex items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
-    <h2 class="text-lg leading-tight">{t('style.title')}</h2>
+    <h2 class="inline-flex items-center gap-2 text-lg leading-tight"><Palette size={17} strokeWidth={1.75} class="text-film" />{t('style.title')}</h2>
     <button type="button" class="icon-btn" onclick={onclose} aria-label={t('common.close')}>
-      <X size={18} />
+      <X size={18} strokeWidth={1.75} />
     </button>
   </header>
 
@@ -89,7 +89,7 @@
     </div>
 
     <div class="space-y-3.5 border-t border-line pt-4">
-      <p class="field-label mb-0">{t('style.custom')}</p>
+      <p class="field-label mb-0 flex items-center gap-1.5"><SlidersHorizontal size={13} strokeWidth={1.75} />{t('style.custom')}</p>
 
       <div>
         <p class="mb-1.5 text-xs font-medium text-muted">{t('style.world')}</p>
@@ -129,7 +129,7 @@
     </div>
 
     <div class="space-y-2 border-t border-line pt-4">
-      <p class="field-label mb-0">{t('countries.section')}</p>
+      <p class="field-label mb-0 flex items-center gap-1.5"><Globe size={13} strokeWidth={1.75} />{t('countries.section')}</p>
       <button
         type="button"
         role="switch"
@@ -138,7 +138,7 @@
         class="switch-row"
         onclick={() => (style.showCountries = !style.showCountries)}
       >
-        <span class="text-sm font-medium">{t('countries.show')}</span>
+        <span class="inline-flex items-center gap-2 text-sm font-medium"><Globe size={15} strokeWidth={1.75} class="text-muted" />{t('countries.show')}</span>
         <span class={['switch-track', style.showCountries && 'on']} aria-hidden="true">
           <span class="switch-thumb"></span>
         </span>
@@ -151,7 +151,7 @@
         class="switch-row"
         onclick={() => (style.countryColors = !style.countryColors)}
       >
-        <span class="text-sm font-medium">{t('countries.colors')}</span>
+        <span class="inline-flex items-center gap-2 text-sm font-medium"><Layers size={15} strokeWidth={1.75} class="text-muted" />{t('countries.colors')}</span>
         <span class={['switch-track', style.countryColors && 'on']} aria-hidden="true">
           <span class="switch-thumb"></span>
         </span>
